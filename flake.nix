@@ -1,5 +1,5 @@
 {
-  description = "Riff - a desktop audio player (Electron)";
+  description = "Ailu - a desktop audio player (Electron)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -8,9 +8,9 @@
 
   outputs = { self, nixpkgs, flake-utils, ... }:
     let
-      mkRiff = pkgs:
+      mkAilu = pkgs:
         pkgs.buildNpmPackage rec {
-          pname = "riff";
+          pname = "ailu";
           version = "0.7.5";
           src = self;
 
@@ -27,13 +27,13 @@
               appDir = "$out/share/riff";
               runtimeDeps = pkgs.lib.makeBinPath [ pkgs.yt-dlp pkgs.ffmpeg ];
               desktop = pkgs.makeDesktopItem {
-                name = "Riff";
-                desktopName = "Riff";
+                name = "Ailu";
+                desktopName = "Ailu";
                 genericName = "Audio Player";
-                exec = "riff";
-                icon = "riff";
+                exec = "ailu";
+                icon = "ailu";
                 categories = [ "AudioVideo" "Audio" "Player" ];
-                startupWMClass = "riff";
+                startupWMClass = "ailu";
               };
             in
             ''
@@ -57,10 +57,10 @@
             '';
 
           meta = with pkgs.lib; {
-            description = "Riff - audio player made for humans";
+            description = "Ailu - audio player made for humans";
             homepage = "https://github.com/rootscripts/riff";
             license = licenses.mit;
-            mainProgram = "riff";
+            mainProgram = "ailu";
             platforms = platforms.linux ++ platforms.darwin;
           };
         };
@@ -71,8 +71,8 @@
       in
       {
         packages = {
-          default = mkRiff pkgs;
-          riff = mkRiff pkgs;
+          default = mkAilu pkgs;
+          ailu = mkAilu pkgs;
         };
 
         devShells.default = pkgs.mkShell {
@@ -84,14 +84,14 @@
           ];
 
           shellHook = ''
-            echo "Riff dev shell. Install deps and run with:"
+            echo "Ailu dev shell. Install deps and run with:"
             echo "  npm install && npm start"
           '';
         };
       })
     // {
       overlays.default = final: prev: {
-        riff = mkRiff final;
+        ailu = mkAilu final;
       };
     };
 }

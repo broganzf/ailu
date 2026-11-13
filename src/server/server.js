@@ -10535,6 +10535,7 @@ async function handleHotPicks(req, res, parsedUrl) {
 }
 
 const { handleLastFmRoute } = require('./controllers/lastfm.controller');
+const { handleGetDefaultSettings, handleSaveDefaultSettings } = require('./controllers/settings.controller');
 
 let i18nJobRunning = false;
 const activeRequests = new Map();
@@ -10629,43 +10630,11 @@ async function requestHandler(req, res) {
   }
 
   if (parsedUrl.pathname === '/api/default-settings' && req.method === 'GET') {
-    let defaults = {};
-    try {
-      if (fs.existsSync(DEFAULTS_FILE)) {
-        defaults = JSON.parse(fs.readFileSync(DEFAULTS_FILE, 'utf8'));
-      }
-    } catch (_) {}
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, defaults, isOwnerEnv: fs.existsSync('/home/rootless') }));
+    return handleGetDefaultSettings(req, res, DEFAULTS_FILE);
   }
 
   if (parsedUrl.pathname === '/api/save-default-settings' && req.method === 'POST') {
-    let body = '';
-    req.on('data', chunk => {
-      if (res.writableEnded) return;
-      body += chunk;
-      if (body.length > MAX_BODY_BYTES) {
-        body = '';
-        req.removeAllListeners('data');
-        req.removeAllListeners('end');
-        res.writeHead(413, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: 'payload too large' }));
-        req.resume();
-      }
-    });
-    req.on('end', () => {
-      try {
-        const payload = safeJsonParse(body, {});
-        const defaults = payload && typeof payload.defaults === 'object' && payload.defaults !== null ? payload.defaults : {};
-        fs.writeFileSync(DEFAULTS_FILE, JSON.stringify(defaults, null, 2), 'utf8');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ success: true }));
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ success: false, error: err.message }));
-      }
-    });
-    return;
+    return handleSaveDefaultSettings(req, res, DEFAULTS_FILE, MAX_BODY_BYTES);
   }
 
   if (parsedUrl.pathname === '/api/audio-output-info' && req.method === 'GET') {

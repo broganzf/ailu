@@ -724,14 +724,40 @@ function trackFingerprint(track) {
 }
 
 function cleanSearchResults(tracks, query) {
+  const queryTokens = String(query || '').toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(token => token.length > 1);
+  const minimumRelevance = queryTokens.length > 1 ? Math.max(2, Math.ceil(queryTokens.length / 2)) : queryTokens.length;
   const seenIds = new Set();
   const seenTracks = new Set();
   return (Array.isArray(tracks) ? tracks : [])
-    .filter((track) => {
+    .map((track, index) => {
       const clean = normalizeTrack(track);
-      if (!clean) return false;
+      if (!clean) return null;
       if (/\b\d+\s*(?:hours?|hrs?)\b/i.test(clean.title) ||
-          /\b(?:playlist|compilation)\s+of\b/i.test(clean.title)) return false;
+          /\b(?:tiktok|nightcore)\s+audios?\b/i.test(clean.title) ||
+          /\b(?:playlist|compilation)\s+of\b/i.test(clean.title)) return null;
+      const text = `${clean.title} ${clean.artist}`.toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+      const words = new Set(text);
+      const titleWords = new Set(clean.title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean));
+      const artistWords = new Set(clean.artist.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean));
+      const relevance = queryTokens.reduce((score, token) => score + (words.has(token) ? 1 : 0), 0);
+      const titleRelevance = queryTokens.reduce((score, token) => score + (titleWords.has(token) ? 1 : 0), 0);
+      const artistRelevance = queryTokens.reduce((score, token) => score + (artistWords.has(token) ? 1 : 0), 0);
+      return { track, index, clean, relevance, titleRelevance, artistRelevance };
+    })
+    .filter(item => item && (!queryTokens.length ||
+      (item.relevance >= minimumRelevance &&
+        (queryTokens.length < 2 ||
+          (item.titleRelevance > 0 && item.artistRelevance > 0) ||
+          item.titleRelevance === queryTokens.length ||
+          item.artistRelevance === queryTokens.length))))
+    .sort((a, b) => b.relevance - a.relevance || a.index - b.index)
+    .filter(({ track, clean }) => {
       const idKey = clean.id ? `${clean.platform}:${clean.id}` : '';
       const fingerprint = trackFingerprint(track);
       if (idKey && seenIds.has(idKey)) return false;
@@ -739,7 +765,8 @@ function cleanSearchResults(tracks, query) {
       if (idKey) seenIds.add(idKey);
       if (fingerprint) seenTracks.add(fingerprint);
       return true;
-    });
+    })
+    .map(item => item.track);
 }
 
 const recentlyRecommendedTrackIds = new Set();
@@ -4092,6 +4119,7 @@ function scoreImportedCandidate(targetTitle, targetArtist, targetDur, cand) {
   const cDur = Number(cand.duration) || 0;
   if (tDur > 30 && cDur > 30) {
     const diff = Math.abs(tDur - cDur);
+    if (diff > Math.max(30, tDur * 0.25)) return -500;
     if (diff <= 3) score += 35;
     else if (diff <= 8) score += 20;
     else if (diff <= 15) score += 8;
@@ -7684,6 +7712,14 @@ function pathfinderRequest(accessToken, variables) {
   });
 }
 
+function spotifyTrackId(track) {
+  const id = typeof track?.id === 'string' ? track.id : '';
+  if (/^[A-Za-z0-9]{22}$/.test(id)) return id;
+  const uri = typeof track?.uri === 'string' ? track.uri : '';
+  const match = uri.match(/^spotify:track:([A-Za-z0-9]{22})$/);
+  return match ? match[1] : '';
+}
+
 async function fetchFullSpotifyPlaylist(playlistId, accessToken) {
   const uri = `spotify:playlist:${playlistId}`;
   const first = await pathfinderRequest(accessToken, { uri, offset: 0, limit: 100, enableWatchFeedEntrypoint: true });
@@ -7708,7 +7744,11 @@ async function fetchFullSpotifyPlaylist(playlistId, accessToken) {
     const duration = typeof durationMs === 'number' ? Math.round(durationMs / 1000) : 0;
     const sources = t.albumOfTrack?.coverArt?.sources || [];
     const cover = sources.length ? sources[sources.length - 1].url : '';
+    const spotifyId = spotifyTrackId(t);
     return {
+      id: spotifyId,
+      spotifyId,
+      spotifyUrl: spotifyId ? `https://open.spotify.com/track/${spotifyId}` : '',
       title: (t.name || '').trim(),
       artist: artists.join(', '),
       duration,
@@ -7747,7 +7787,11 @@ async function trySpotifyWebApi(playlistId) {
         const t = it?.item || it?.track || it || {};
         const imgs = t.album?.images || [];
         const cover = imgs.length ? imgs[0].url : '';
+        const spotifyId = spotifyTrackId(t);
         return {
+          id: spotifyId,
+          spotifyId,
+          spotifyUrl: spotifyId ? `https://open.spotify.com/track/${spotifyId}` : '',
           title: t.name || '',
           artist: Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : '',
           duration: t.duration_ms ? Math.round(t.duration_ms / 1000) : undefined,
@@ -7930,7 +7974,11 @@ async function handleSpotifyImport(req, res, inputUrl) {
         tracks = entity.trackList.slice(0, 100).map(t => {
           const duration = typeof t.duration === 'number' ? Math.round(t.duration / 1000) : (typeof t.duration_ms === 'number' ? Math.round(t.duration_ms / 1000) : 0);
           const trackCover = t.image || t.coverArt?.sources?.[0]?.url || '';
+          const spotifyId = spotifyTrackId(t);
           return {
+            id: spotifyId,
+            spotifyId,
+            spotifyUrl: spotifyId ? `https://open.spotify.com/track/${spotifyId}` : '',
             title: (t.title || t.name || '').trim(),
             artist: (t.subtitle || t.artist || '').trim(),
             duration,
@@ -7955,7 +8003,17 @@ async function handleSpotifyImport(req, res, inputUrl) {
               seen.add(key);
               const durSec = typeof duration === 'number' ? (duration > 1000 ? Math.round(duration / 1000) : Math.round(duration)) : 0;
               const trackCover = node.image || node.coverArt?.sources?.[0]?.url || '';
-              tracks.push({ title: title.trim(), artist: typeof subtitle === 'string' ? subtitle.trim() : '', duration: durSec, thumbnail: trackCover, cover: trackCover });
+              const spotifyId = spotifyTrackId(node);
+              tracks.push({
+                id: spotifyId,
+                spotifyId,
+                spotifyUrl: spotifyId ? `https://open.spotify.com/track/${spotifyId}` : '',
+                title: title.trim(),
+                artist: typeof subtitle === 'string' ? subtitle.trim() : '',
+                duration: durSec,
+                thumbnail: trackCover,
+                cover: trackCover
+              });
             }
             return;
           }
@@ -10476,142 +10534,7 @@ async function handleHotPicks(req, res, parsedUrl) {
   }
 }
 
-const DEFAULT_LFM_KEY = '4b4f73bda181868353f9b438604adf52';
-const DEFAULT_LFM_SECRET = '716cc0a784bb62835de5bd674e65eb57';
-
-function signLastFmParams(params, secret) {
-  const keys = Object.keys(params).filter(k => k !== 'format' && k !== 'callback').sort();
-  let sigStr = '';
-  for (const k of keys) sigStr += k + String(params[k]);
-  sigStr += (secret || DEFAULT_LFM_SECRET);
-  return crypto.createHash('md5').update(sigStr, 'utf8').digest('hex');
-}
-
-function callLastFmApi(params, secret, method = 'POST') {
-  return new Promise((resolve) => {
-    const apiKey = params.api_key || DEFAULT_LFM_KEY;
-    const apiSecret = secret || DEFAULT_LFM_SECRET;
-    const fullParams = { ...params, api_key: apiKey };
-    fullParams.api_sig = signLastFmParams(fullParams, apiSecret);
-    fullParams.format = 'json';
-    const bodyData = new URLSearchParams(fullParams).toString();
-    const isGet = method === 'GET';
-    const reqPath = isGet ? ('/2.0/?' + bodyData) : '/2.0/';
-    const req = https.request({
-      hostname: 'ws.audioscrobbler.com',
-      path: reqPath,
-      method,
-      headers: isGet ? { 'User-Agent': 'Ailu-Desktop-Player/43.0' } : {
-        'User-Agent': 'Ailu-Desktop-Player/43.0',
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Content-Length': Buffer.byteLength(bodyData)
-      },
-      timeout: 10000
-    }, (res) => {
-      let raw = '';
-      res.on('data', chunk => { raw += chunk; });
-      res.on('end', () => {
-        try { resolve(JSON.parse(raw)); } catch (_) { resolve({ error: 1, message: 'Invalid Last.fm response' }); }
-      });
-    });
-    req.on('error', (e) => resolve({ error: 1, message: e.message }));
-    req.on('timeout', () => { req.destroy(); resolve({ error: 1, message: 'Last.fm request timeout' }); });
-    if (!isGet) req.write(bodyData);
-    req.end();
-  });
-}
-
-async function handleLastFmRoute(req, res, pathname) {
-  let body = {};
-  if (req.method === 'POST') {
-    body = await new Promise((r) => {
-      let d = '';
-      req.on('data', c => { if (d.length < 100000) d += c; });
-      req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch (_) { r({}); } });
-    });
-  }
-  const hasCustomPair = Boolean(body.apiKey && String(body.apiKey).trim() && body.apiSecret && String(body.apiSecret).trim());
-  const apiKey = hasCustomPair ? String(body.apiKey).trim() : DEFAULT_LFM_KEY;
-  const apiSecret = hasCustomPair ? String(body.apiSecret).trim() : DEFAULT_LFM_SECRET;
-
-  if (pathname === '/api/lastfm/token') {
-    const r = await callLastFmApi({ method: 'auth.getToken', api_key: apiKey }, apiSecret, 'GET');
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      success: !!r.token,
-      token: r.token || '',
-      authUrl: r.token ? ('https://www.last.fm/api/auth/?api_key=' + encodeURIComponent(apiKey) + '&token=' + encodeURIComponent(r.token)) : '',
-      error: r.message || ''
-    }));
-    return;
-  }
-
-  if (pathname === '/api/lastfm/session') {
-    const r = await callLastFmApi({ method: 'auth.getSession', api_key: apiKey, token: String(body.token || '') }, apiSecret, 'GET');
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      success: !!(r.session && r.session.key),
-      sessionKey: r.session?.key || '',
-      username: r.session?.name || '',
-      error: r.message || ''
-    }));
-    return;
-  }
-
-  if (pathname === '/api/lastfm/mobile-session') {
-    const r = await callLastFmApi({
-      method: 'auth.getMobileSession',
-      api_key: apiKey,
-      username: String(body.username || '').trim(),
-      password: String(body.password || '')
-    }, apiSecret, 'POST');
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      success: !!(r.session && r.session.key),
-      sessionKey: r.session?.key || '',
-      username: r.session?.name || '',
-      error: r.message || ''
-    }));
-    return;
-  }
-
-  if (pathname === '/api/lastfm/now-playing') {
-    if (!body.sk || !body.artist || !body.track) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: 'Missing sk/artist/track' }));
-      return;
-    }
-    const p = { method: 'track.updateNowPlaying', api_key: apiKey, sk: body.sk, artist: body.artist, track: body.track };
-    if (body.album) p.album = body.album;
-    if (body.duration && Number(body.duration) > 0) p.duration = String(Math.round(Number(body.duration)));
-    const r = await callLastFmApi(p, apiSecret, 'POST');
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: !r.error, data: r, error: r.message || '' }));
-    return;
-  }
-
-  if (pathname === '/api/lastfm/scrobble') {
-    if (!body.sk || !body.artist || !body.track) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: 'Missing sk/artist/track' }));
-      return;
-    }
-    const p = {
-      method: 'track.scrobble',
-      api_key: apiKey,
-      sk: body.sk,
-      'artist[0]': body.artist,
-      'track[0]': body.track,
-      'timestamp[0]': String(body.timestamp || Math.floor(Date.now() / 1000))
-    };
-    if (body.album) p['album[0]'] = body.album;
-    if (body.duration && Number(body.duration) > 0) p['duration[0]'] = String(Math.round(Number(body.duration)));
-    const r = await callLastFmApi(p, apiSecret, 'POST');
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: !r.error, data: r, error: r.message || '' }));
-    return;
-  }
-}
+const { handleLastFmRoute } = require('./controllers/lastfm.controller');
 
 let i18nJobRunning = false;
 const activeRequests = new Map();
@@ -11739,7 +11662,7 @@ function stopServer() {
   });
 }
 
-module.exports = { startServer, stopServer, PORT, getServerToken, fetchLyricsDirect, fetchLrcLib, fetchGeniusLyrics, fetchNetEaseWords, fetchKugouLyrics, fetchMusixmatchLyrics, fetchNeteaseLyrics, fetchSoundCloudSearch, ytmusicSearch, parseYrc, cleanSearchResults };
+module.exports = { startServer, stopServer, PORT, getServerToken, fetchLyricsDirect, fetchLrcLib, fetchGeniusLyrics, fetchNetEaseWords, fetchKugouLyrics, fetchMusixmatchLyrics, fetchNeteaseLyrics, fetchSoundCloudSearch, ytmusicSearch, parseYrc, cleanSearchResults, scoreImportedCandidate, findDownloadedFileName, decodeUtf8Chunks, hasBrokenLyricText };
 
 if (require.main === module) {
   startServer();

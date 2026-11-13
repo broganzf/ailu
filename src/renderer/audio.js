@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
 
-  class RiffAudioEngine {
+  class AiluAudioEngine {
     constructor() {
       this.ctx = null;
       this.mediaSource = null;
@@ -835,6 +835,6 @@
     }
   }
 
-  global.RiffAudioEngine = RiffAudioEngine;
+  global.AiluAudioEngine = AiluAudioEngine;
 
 })(typeof window !== 'undefined' ? window : globalThis);

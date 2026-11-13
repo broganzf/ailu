@@ -1,5 +1,9 @@
+> [!NOTE]
+> **Domain Note**: The website link (`https://riff.hs.vc`) is kept for reference until the new Ailu web domain is deployed.
+> Telegram channel: [t.me/getailu](https://t.me/getailu)
+
 <p align="center">
-  <img src="banner.png?v=2" alt="Riff - desktop music player and audio suite for YouTube Music, SoundCloud, and local files" width="100%">
+  <img src="banner.png?v=2" alt="Ailu" width="100%">
 </p>
 
 <p align="center">

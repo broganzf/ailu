@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Riff</title>
+  <title>Ailu</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Google+Sans+Text:wght@400;500;700&display=swap" rel="stylesheet">
@@ -86,8 +86,8 @@
     height: 22px !important;
     display: block !important;
     background-color: rgba(0, 0, 0, 0.24) !important;
-    -webkit-mask: url('../../assets/riff.svg') no-repeat center / contain !important;
-    mask: url('../../assets/riff.svg') no-repeat center / contain !important;
+    -webkit-mask: url('../../assets/ailu.svg') no-repeat center / contain !important;
+    mask: url('../../assets/ailu.svg') no-repeat center / contain !important;
     pointer-events: none !important;
   }
   .tg-pat-icon.p1  { top: 10%; left: 21%; transform: rotate(-14deg) scale(0.95); opacity: 0.72; }
@@ -252,13 +252,13 @@
     z-index: 2 !important;
     pointer-events: none !important;
   }
-  .acc-orbital-riff-icon {
+  .acc-orbital-ailu-icon {
     width: 100% !important;
     height: 100% !important;
     display: block !important;
     background-color: #ffffff !important;
-    -webkit-mask: url('../../assets/riff.svg') no-repeat center / contain !important;
-    mask: url('../../assets/riff.svg') no-repeat center / contain !important;
+    -webkit-mask: url('../../assets/ailu.svg') no-repeat center / contain !important;
+    mask: url('../../assets/ailu.svg') no-repeat center / contain !important;
   }
   .acc-satellite-btn {
     position: absolute !important;
@@ -315,7 +315,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
 </style>
 </head>
 <body class="no-nav-transition">
-  <script>try { if (localStorage.getItem('riff_sidebar_width') !== '84') document.body.classList.add('sidebar-expanded'); const homeNextToSearch = localStorage.getItem('riff_home_next_to_search') !== '0'; document.body.classList.toggle('home-next-to-search', homeNextToSearch); } catch(_){}</script>
+  <script>try { if (localStorage.getItem('ailu_sidebar_width') !== '84') document.body.classList.add('sidebar-expanded'); const homeNextToSearch = localStorage.getItem('ailu_home_next_to_search') !== '0'; document.body.classList.toggle('home-next-to-search', homeNextToSearch); } catch(_){}</script>
   <div id="boot-skeleton"><div class="bs-top"><div class="bs-search-row"><div class="bs-home-circle"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M4,19V10Q4,9.52 4.21,9.1Q4.43,8.67 4.8,8.4l6-4.5Q11.33,3.5 12,3.5t1.2,0.4l6,4.5q0.38,0.28 0.59,0.7Q20,9.52 20,10v9q0,0.82-0.59,1.41T18,21H15q-0.42,0-0.71-0.29Q14,20.43 14,20V15q0-0.43-0.29-0.71T13,14H11q-0.42,0-0.71,0.29T10,15v5q0,0.43-0.29,0.71T9,21H6q-0.82,0-1.41-0.59T4,19Z"/></svg></div><div class="bs-search-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg><span>Search tracks, artists, or albums...</span></div></div></div><div class="bs-grid"><div class="bs-box"></div><div class="bs-box"></div><div class="bs-box"></div></div><div class="bs-bottom"></div><div class="bs-center-loader"><i></i><i></i><i></i></div></div>
   <div id="fx-root"></div>
 
@@ -342,7 +342,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
 
   <header class="titlebar" id="titlebar">
     <div class="titlebar-drag">
-      <div class="app-logo" aria-label="Riff"><span class="titlebar-riff-icon"></span></div>
+      <div class="app-logo" aria-label="Ailu"><span class="titlebar-ailu-icon"></span></div>
     </div>
     <div class="titlebar-controls window-controls">
       <button class="titlebar-btn win-btn" id="btn-mini-lyrics" title="Lyrics" aria-label="Lyrics">
@@ -441,7 +441,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
             <img id="nav-home-app-icon" class="nav-home-app-icon" src="../../assets/02-editor.svg" alt="Home" draggable="false" />
           </div>
           <div class="sb-home-banner-content">
-            <span class="sb-home-banner-title" data-i18n-fixed>Riff</span>
+            <span class="sb-home-banner-title" data-i18n-fixed>Ailu</span>
             <div class="sb-split-radio-btn" id="btn-sb-banner-radio" role="button" tabindex="0" title="For you">
               <div class="sb-split-radio-cover">
                 <div class="sb-split-radio-grid" id="sb-split-radio-grid">
@@ -715,24 +715,24 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
             <div class="home-hero-dots" id="home-hero-dots"></div>
           </div>
           <div class="sp-home" id="sp-home"><div class="spotify-promo hidden" id="spotify-promo" hidden>
-  <div class="riff-orbit-stage" aria-hidden="true">
-    <div class="riff-orbit-path"></div>
-    <img class="riff-orbit-center" src="../../assets/riff.svg" width="56" height="56" alt="Riff" draggable="false">
-    <div class="riff-orbit-ring">
-      <div class="riff-orbit-item" style="transform: rotate(0deg) translateY(-70px) rotate(0deg);">
-        <img class="riff-orbit-logo" src="https://cdn.simpleicons.org/spotify/1ED760" width="32" height="32" loading="lazy" alt="Spotify" onerror="this.style.display='none'" style="transform: rotate(0deg) translateY(-70px) rotate(0deg);">
+  <div class="ailu-orbit-stage" aria-hidden="true">
+    <div class="ailu-orbit-path"></div>
+    <img class="ailu-orbit-center" src="../../assets/ailu.svg" width="56" height="56" alt="Ailu" draggable="false">
+    <div class="ailu-orbit-ring">
+      <div class="ailu-orbit-item" style="transform: rotate(0deg) translateY(-70px) rotate(0deg);">
+        <img class="ailu-orbit-logo" src="https://cdn.simpleicons.org/spotify/1ED760" width="32" height="32" loading="lazy" alt="Spotify" onerror="this.style.display='none'" style="transform: rotate(0deg) translateY(-70px) rotate(0deg);">
       </div>
-      <div class="riff-orbit-item" style="transform: rotate(72deg) translateY(-70px) rotate(-72deg);">
-        <img class="riff-orbit-logo" src="https://cdn.simpleicons.org/youtube/FF0000" width="32" height="32" loading="lazy" alt="YouTube" onerror="this.style.display='none'" style="transform: rotate(72deg) translateY(-70px) rotate(-72deg);">
+      <div class="ailu-orbit-item" style="transform: rotate(72deg) translateY(-70px) rotate(-72deg);">
+        <img class="ailu-orbit-logo" src="https://cdn.simpleicons.org/youtube/FF0000" width="32" height="32" loading="lazy" alt="YouTube" onerror="this.style.display='none'" style="transform: rotate(72deg) translateY(-70px) rotate(-72deg);">
       </div>
-      <div class="riff-orbit-item" style="transform: rotate(144deg) translateY(-70px) rotate(-144deg);">
-        <img class="riff-orbit-logo" src="https://cdn.simpleicons.org/youtubemusic/FF0000" width="32" height="32" loading="lazy" alt="YouTube Music" onerror="this.style.display='none'" style="transform: rotate(144deg) translateY(-70px) rotate(-144deg);">
+      <div class="ailu-orbit-item" style="transform: rotate(144deg) translateY(-70px) rotate(-144deg);">
+        <img class="ailu-orbit-logo" src="https://cdn.simpleicons.org/youtubemusic/FF0000" width="32" height="32" loading="lazy" alt="YouTube Music" onerror="this.style.display='none'" style="transform: rotate(144deg) translateY(-70px) rotate(-144deg);">
       </div>
-      <div class="riff-orbit-item" style="transform: rotate(216deg) translateY(-70px) rotate(-216deg);">
-        <img class="riff-orbit-logo" src="https://cdn.simpleicons.org/soundcloud/FF5500" width="32" height="32" loading="lazy" alt="SoundCloud" onerror="this.style.display='none'" style="transform: rotate(216deg) translateY(-70px) rotate(-216deg);">
+      <div class="ailu-orbit-item" style="transform: rotate(216deg) translateY(-70px) rotate(-216deg);">
+        <img class="ailu-orbit-logo" src="https://cdn.simpleicons.org/soundcloud/FF5500" width="32" height="32" loading="lazy" alt="SoundCloud" onerror="this.style.display='none'" style="transform: rotate(216deg) translateY(-70px) rotate(-216deg);">
       </div>
-      <div class="riff-orbit-item" style="transform: rotate(288deg) translateY(-70px) rotate(-288deg);">
-        <img class="riff-orbit-logo" src="https://cdn.simpleicons.org/applemusic/FA243C" width="32" height="32" loading="lazy" alt="Apple Music" onerror="this.style.display='none'" style="transform: rotate(288deg) translateY(-70px) rotate(-288deg);">
+      <div class="ailu-orbit-item" style="transform: rotate(288deg) translateY(-70px) rotate(-288deg);">
+        <img class="ailu-orbit-logo" src="https://cdn.simpleicons.org/applemusic/FA243C" width="32" height="32" loading="lazy" alt="Apple Music" onerror="this.style.display='none'" style="transform: rotate(288deg) translateY(-70px) rotate(-288deg);">
       </div>
     </div>
   </div>
@@ -1267,7 +1267,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                   <div style="display: flex; align-items: center; gap: 8px;">
                     <span class="setting-name" data-i18n>Icon style</span>
-                    <span class="riff-beta-badge">BETA</span>
+                    <span class="ailu-beta-badge">BETA</span>
                   </div>
                   <span class="setting-hint" data-i18n>Choose the icon pack used across navigation and player controls</span>
                 </div>
@@ -1337,32 +1337,32 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
               </div>
             </div>
 
-            <div class="setting-item" id="setting-riff-library">
+            <div class="setting-item" id="setting-ailu-library">
               <div class="setting-item-top" style="align-items: center;">
                 <div style="display: flex; align-items: center; gap: 10px;">
-                  <span class="riff-lib-setting-icon" aria-hidden="true"></span>
+                  <span class="ailu-lib-setting-icon" aria-hidden="true"></span>
                   <div style="display: flex; flex-direction: column; gap: 2px;">
                     <div style="display: flex; align-items: center; gap: 8px;">
-                      <span class="setting-name" data-i18n>Riff Library</span>
-                      <span class="riff-beta-badge">EXPERIMENTAL</span>
+                      <span class="setting-name" data-i18n>Ailu Library</span>
+                      <span class="ailu-beta-badge">EXPERIMENTAL</span>
                     </div>
                     <span class="setting-hint" data-i18n>Combines YouTube Music and SoundCloud into a single unified search source</span>
                   </div>
                 </div>
-                <button class="effect-switch-btn active" id="btn-riff-library" type="button"><span class="thumb"></span></button>
+                <button class="effect-switch-btn active" id="btn-ailu-library" type="button"><span class="thumb"></span></button>
               </div>
             </div>
 
-            <div class="setting-item" id="setting-riff-library-streaming">
+            <div class="setting-item" id="setting-ailu-library-streaming">
               <div class="setting-item-top" style="align-items: center;">
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                   <div style="display: flex; align-items: center; gap: 8px;">
-                    <span class="setting-name" data-i18n>Riff Library hybrid streaming</span>
-                    <span class="riff-beta-badge">EXPERIMENTAL</span>
+                    <span class="setting-name" data-i18n>Ailu Library hybrid streaming</span>
+                    <span class="ailu-beta-badge">EXPERIMENTAL</span>
                   </div>
                   <span class="setting-hint" data-i18n>Cross-fallback and race YouTube Music and SoundCloud streams during playback</span>
                 </div>
-                <button class="effect-switch-btn" id="btn-riff-library-streaming" type="button"><span class="thumb"></span></button>
+                <button class="effect-switch-btn" id="btn-ailu-library-streaming" type="button"><span class="thumb"></span></button>
               </div>
             </div>
 
@@ -1712,8 +1712,8 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                   <div style="display: flex; flex-direction: column; gap: 4px;">
                     <div class="settings-section-title">Custom themes</div>
                     <div style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-on-surface-variant); font-weight: normal; line-height: 1.4;">
-                      Add a .css file to restyle Riff.<br>
-                      Tip: Riff sets its color variables from JavaScript, so a theme must use !important to override them (for example --md-sys-color-primary: #ff4081 !important).<br>
+                      Add a .css file to restyle Ailu.<br>
+                      Tip: Ailu sets its color variables from JavaScript, so a theme must use !important to override them (for example --md-sys-color-primary: #ff4081 !important).<br>
                       Ctrl+Shift+R turns every custom theme and CSS off if something breaks.
                     </div>
                   </div>
@@ -1723,7 +1723,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
               </div>
 
               <div class="settings-section" data-cat="plugins">
-                <div class="ct-head"><div><div class="settings-section-title">Plugins</div><div class="setting-hint"><span class="plugins-warn">Plugins are JavaScript files with full access to Riff.</span> Only add plugins you trust. They live in the plugins folder: delete a file and the plugin is gone. Ctrl+Shift+R turns every plugin off.</div></div><div class="ct-actions"><button class="btn-outline-pill" id="btn-plugins-folder">Open folder</button><button class="btn-outline-pill" id="btn-plugins-reload">Reload list</button><button class="btn-pill-primary" id="btn-add-plugin">Add</button></div></div>
+                <div class="ct-head"><div><div class="settings-section-title">Plugins</div><div class="setting-hint"><span class="plugins-warn">Plugins are JavaScript files with full access to Ailu.</span> Only add plugins you trust. They live in the plugins folder: delete a file and the plugin is gone. Ctrl+Shift+R turns every plugin off.</div></div><div class="ct-actions"><button class="btn-outline-pill" id="btn-plugins-folder">Open folder</button><button class="btn-outline-pill" id="btn-plugins-reload">Reload list</button><button class="btn-pill-primary" id="btn-add-plugin">Add</button></div></div>
                 <div class="ct-list m3-group" id="plugins-list"></div>
               </div>
 
@@ -1771,7 +1771,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                   <div class="setting-item">
                     <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
                       <div style="display: flex; flex-direction: column; gap: 2px;">
-                        <span class="setting-name" data-i18n>Export Riff account (.rfacc)</span>
+                        <span class="setting-name" data-i18n>Export Ailu account (.ailuacc)</span>
                         <span class="setting-hint" data-i18n>Save your profile, playlists, favorites, history, and settings to a file</span>
                       </div>
                       <button type="button" class="btn-pill-primary acc-btn" id="btn-acc-export-rfacc" data-i18n>
@@ -1783,8 +1783,8 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                   <div class="setting-item">
                     <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
                       <div style="display: flex; flex-direction: column; gap: 2px;">
-                        <span class="setting-name" data-i18n>Import Riff account (.rfacc)</span>
-                        <span class="setting-hint" data-i18n>Restore your entire Riff account from a .rfacc backup file</span>
+                        <span class="setting-name" data-i18n>Import Ailu account (.ailuacc)</span>
+                        <span class="setting-hint" data-i18n>Restore your entire Ailu account from a .ailuacc backup file</span>
                       </div>
                       <button type="button" class="btn-outline-pill acc-btn" id="btn-acc-import-rfacc" data-i18n>
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -1805,8 +1805,8 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
 
                       
                       <div class="acc-orbital-widget" id="acc-orbital-widget">
-                        <div class="acc-orbital-center" title="Riff Core">
-                          <span class="acc-orbital-riff-icon"></span>
+                        <div class="acc-orbital-center" title="Ailu Core">
+                          <span class="acc-orbital-ailu-icon"></span>
                         </div>
 
                         
@@ -1868,8 +1868,8 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                 <span class="setting-name">Theme mode</span>
               </div>
               <div class="theme-mode-toggle">
-                <button class="theme-mode-btn active" data-theme-mode="light">Light</button>
-                <button class="theme-mode-btn" data-theme-mode="dark">Dark</button>
+                <button class="theme-mode-btn" data-theme-mode="light">Light</button>
+                <button class="theme-mode-btn active" data-theme-mode="dark">Dark</button>
                 <button class="theme-mode-btn" data-theme-mode="auto">Auto (album)</button>
               </div>
             </div>
@@ -2500,7 +2500,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
               <div class="setting-item-top" style="align-items: center;">
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                   <span class="setting-name" data-i18n>Show artist in Discord status</span>
-                  <span class="setting-hint" data-i18n>Display "Listening to Artist" instead of "Listening to Riff" in compact profile status</span>
+                  <span class="setting-hint" data-i18n>Display "Listening to Artist" instead of "Listening to Ailu" in compact profile status</span>
                 </div>
                 <button type="button" class="effect-switch-btn active" id="btn-discord-artist-status"><span class="thumb"></span></button>
               </div>
@@ -2734,7 +2734,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                   </div>
                   <div style="display: flex; flex-direction: column;">
-                    <span class="setting-name">Export Riff account (.rfacc)</span>
+                    <span class="setting-name">Export Ailu account (.ailuacc)</span>
                     <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Backup full library, playlists, settings and history</span>
                   </div>
                 </div>
@@ -2749,7 +2749,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                   </div>
                   <div style="display: flex; flex-direction: column;">
-                    <span class="setting-name">Import Riff account (.rfacc)</span>
+                    <span class="setting-name">Import Ailu account (.ailuacc)</span>
                     <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Restore entire account from encrypted binary backup</span>
                   </div>
                 </div>
@@ -2786,7 +2786,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                       <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
                         <div style="display: flex; flex-direction: column; gap: 2px;">
                           <span class="setting-name">Create desktop & app menu shortcut</span>
-                          <span class="setting-hint">Add Riff shortcut to your desktop and system applications menu</span>
+                          <span class="setting-hint">Add Ailu shortcut to your desktop and system applications menu</span>
                         </div>
                         <button type="button" class="btn-outline-pill" id="btn-create-shortcut" style="height: 32px; padding: 0 14px; font-size: 13px;">Create shortcut</button>
                       </div>
@@ -2815,7 +2815,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                       <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
                         <div style="display: flex; flex-direction: column; gap: 2px;">
                           <span class="setting-name" data-i18n>In-app proxy (YouTube / SoundCloud bypass)</span>
-                          <span class="setting-hint" data-i18n>Route Riff audio and stream extraction through a proxy without slowing down your whole system</span>
+                          <span class="setting-hint" data-i18n>Route Ailu audio and stream extraction through a proxy without slowing down your whole system</span>
                         </div>
                         <button class="effect-switch-btn" id="btn-proxy-enable" type="button" title="Enable in-app proxy"><span class="thumb"></span></button>
                       </div>
@@ -2885,7 +2885,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                     <div class="setting-item-top" style="align-items: center;">
                       <div style="display: flex; flex-direction: column; gap: 2px;">
                         <span class="setting-name">Allow multiple instances</span>
-                        <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">For testing: lets you start a second Riff window. Applies after restart. The second window uses its own clean profile.</span>
+                        <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">For testing: lets you start a second Ailu window. Applies after restart. The second window uses its own clean profile.</span>
                       </div>
                       <button class="effect-switch-btn" id="btn-multi-instance"><span class="thumb"></span></button>
                     </div>
@@ -2895,7 +2895,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                     <div class="setting-item-top" style="align-items: center;">
                       <div style="display: flex; flex-direction: column; gap: 2px;">
                         <span class="setting-name" data-i18n>Global keyboard shortcuts</span>
-                        <span class="setting-hint" data-i18n>Control Riff in background: Ctrl+Shift+Space (Play/Pause), Ctrl+Shift+Left/Right (Prev/Next), Ctrl+Shift+Up/Down (+5s/-5s)</span>
+                        <span class="setting-hint" data-i18n>Control Ailu in background: Ctrl+Shift+Space (Play/Pause), Ctrl+Shift+Left/Right (Prev/Next), Ctrl+Shift+Up/Down (+5s/-5s)</span>
                       </div>
                       <button type="button" class="effect-switch-btn" id="btn-global-shortcuts"><span class="thumb"></span></button>
                     </div>
@@ -3048,9 +3048,9 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                     <div class="setting-item-top" style="align-items: center;">
                       <div style="display: flex; align-items: center; gap: 8px;">
                         <img id="setting-home-app-icon" src="../../assets/02-editor.svg" width="18" height="18" style="border-radius: 4px; object-fit: contain; display: inline-block;" alt="">
-                        <span class="setting-name">Riff Home</span>
+                        <span class="setting-name">Ailu Home</span>
                       </div>
-                      <button type="button" class="effect-switch-btn" id="btn-toggle-riff-home"><span class="thumb"></span></button>
+                      <button type="button" class="effect-switch-btn" id="btn-toggle-ailu-home"><span class="thumb"></span></button>
                     </div>
                   </div>
 
@@ -3111,28 +3111,28 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
 
           <div class="settings-section" id="settings-section-about" data-cat="about">
             <span class="settings-section-title">About</span>
-            <div class="riff-hero-banner-wrap">
-              <div class="riff-hero-banner">
-                <div class="riff-hero-floats">
-                  <span class="riff-float-logo f1"></span>
-                  <span class="riff-float-logo f2"></span>
-                  <span class="riff-float-logo f3"></span>
+            <div class="ailu-hero-banner-wrap">
+              <div class="ailu-hero-banner">
+                <div class="ailu-hero-floats">
+                  <span class="ailu-float-logo f1"></span>
+                  <span class="ailu-float-logo f2"></span>
+                  <span class="ailu-float-logo f3"></span>
                 </div>
-                <div class="riff-hero-cookie">
-                  <span class="riff-hero-logo-main"></span>
+                <div class="ailu-hero-cookie">
+                  <span class="ailu-hero-logo-main"></span>
                 </div>
               </div>
-              <span class="riff-hero-title">Riff</span>
+              <span class="ailu-hero-title">Ailu</span>
             </div>
             <div class="m3-group">
             <div class="setting-item">
               <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
                 <div style="display: flex; align-items: center; gap: 12px;">
                   <div style="width: 32px; height: 32px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center;">
-                    <img src="../../assets/icon.png" alt="Riff" style="width: 32px; height: 32px; object-fit: cover;">
+                    <img src="../../assets/icon.png" alt="Ailu" style="width: 32px; height: 32px; object-fit: cover;">
                   </div>
                   <div style="display: flex; flex-direction: column;">
-                    <span class="setting-name">Riff</span>
+                    <span class="setting-name">Ailu</span>
                     <span id="about-version" style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Version 0.7.5</span>
                   </div>
                 </div>
@@ -3168,7 +3168,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
               <svg class="settings-credits-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 0 0-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .4z"/>
               </svg>
-              Riff made by rootless, support me: <a href="https://t.me/riffplayer" target="_blank" rel="noopener">t.me/riffplayer</a>
+              Ailu by brogan &middot; <a href="https://t.me/getailu" target="_blank" rel="noopener">t.me/getailu</a>
             </span>
             <span class="settings-version-tag">v0.7.5</span>
           </div>
@@ -3273,7 +3273,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
       <button class="btn-icon-pill" id="btn-playbar-more" title="More options" aria-label="More options">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle><circle cx="5" cy="12" r="2"></circle></svg>
       </button>
-      <button class="btn-icon-pill riff-share-action-btn" id="btn-playbar-share" title="Copy share link" aria-label="Copy share link">
+      <button class="btn-icon-pill ailu-share-action-btn" id="btn-playbar-share" title="Copy share link" aria-label="Copy share link">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 14 20 9 15 4"></polyline><path d="M4 20v-7a4 4 0 0 1 4-4h12"></path></svg>
       </button>
     </div>
@@ -3381,7 +3381,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
       
       <div class="cache-header">
         <h2>Clear Cache</h2>
-        <p>Clear cache and free up your storage, don't do it too often because Riff will get laggy.</p>
+        <p>Clear cache and free up your storage, don't do it too often because Ailu will get laggy.</p>
       </div>
 
       <div class="cache-stats-container">
@@ -3758,7 +3758,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
         </button>
       </div>
-      <p id="tools-modal-desc" style="margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: calc(13px * var(--font-scale, 1)); line-height: 1.4;">Riff needs yt-dlp and ffmpeg to play and save tracks (~400 MB).</p>
+      <p id="tools-modal-desc" style="margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: calc(13px * var(--font-scale, 1)); line-height: 1.4;">Ailu needs yt-dlp and ffmpeg to play and save tracks (~400 MB).</p>
 
       <div class="tools-list" style="display: flex; flex-direction: column; gap: 10px; margin-top: 6px;">
         <div class="tools-row" id="tools-row-ytdlp" style="background: var(--md-sys-color-surface-container); border-radius: var(--md-shape-corner-m); padding: 12px 16px; display: flex; flex-direction: column; gap: 8px;">
@@ -3968,7 +3968,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
             <line x1="12" y1="9" x2="12" y2="13"></line>
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
           </svg>
-          <span>We don't steal anything, and Riff is open-source. Want to import everything? Use the export files (or log in, if you set that up). Want zero risk? Import a single playlist by link instead.</span>
+          <span>We don't store or transmit your credentials. Want to import everything? Use the export files (or log in, if you set that up). Want zero risk? Import a single playlist by link instead.</span>
         </div>
       </div>
       <div class="sp-pane hidden" data-mode="login">
@@ -3994,7 +3994,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
             <line x1="12" y1="9" x2="12" y2="13"></line>
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
           </svg>
-          <span>We don't steal anything, and Riff is open-source. Want to import everything? Use the export files (or log in, if you set that up). Want zero risk? Import a single playlist by link instead.</span>
+          <span>We don't store or transmit your credentials. Want to import everything? Use the export files (or log in, if you set that up). Want zero risk? Import a single playlist by link instead.</span>
         </div>
       </div>
       <div id="spotify-import-progress-wrap" class="hidden" style="display: none !important; margin-bottom: 16px; flex-direction: column; align-items: center; gap: 8px;">
@@ -4072,7 +4072,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
             <line x1="12" y1="9" x2="12" y2="13"></line>
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
           </svg>
-          <span>We don't steal anything, and Riff is open-source. Want to import everything? Use the export files. Want zero risk? Import a single playlist by link instead.</span>
+          <span>We don't store or transmit your credentials. Want to import everything? Use the export files. Want zero risk? Import a single playlist by link instead.</span>
         </div>
       </div>
       <div id="apple-import-progress-wrap" class="hidden" style="display: none !important; margin-bottom: 16px; flex-direction: column; align-items: center; gap: 8px;">
@@ -4172,7 +4172,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
             <line x1="12" y1="9" x2="12" y2="13"></line>
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
           </svg>
-          <span>We don't steal anything, and Riff is open-source. Want zero risk? Import a single playlist by link instead.</span>
+          <span>We don't store or transmit your credentials. Want zero risk? Import a single playlist by link instead.</span>
         </div>
       </div>
       <div id="link-import-progress-wrap" class="hidden" style="display: none !important; margin-bottom: 16px; flex-direction: column; align-items: center; gap: 8px;">
@@ -4359,7 +4359,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
         <button type="button" class="dl-mode-tab" data-dl-tab="trim">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
           <span data-i18n>Trim best part</span>
-          <span class="riff-beta-badge">NEW</span>
+          <span class="ailu-beta-badge">NEW</span>
         </button>
       </div>
 
@@ -4536,7 +4536,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
     </div>
     <div class="ota-center-spinner hidden" id="update-center-spinner">
       <svg class="g-spinner" width="46" height="46" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/></svg>
-      <span class="ota-spinner-label" id="update-spinner-label" data-i18n>Updating Riff...</span>
+      <span class="ota-spinner-label" id="update-spinner-label" data-i18n>Updating Ailu...</span>
     </div>
   </div>
 

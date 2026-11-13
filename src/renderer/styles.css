@@ -1,4 +1,5 @@
 @import url('./styles/variables/tokens.css');
+@import url('./styles/components/toasts.css');
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -5401,119 +5402,7 @@ body.perf .playbar .time-label { transition: none !important; }
   flex-shrink: 0;
 }
 
-.toast-container {
-  position: fixed !important;
-  top: 0 !important;
-  left: 50% !important;
-  transform: translateX(-50%) !important;
-  z-index: 99999 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  gap: 6px !important;
-  pointer-events: none !important;
-}
 
-.ailu-toast {
-  --toast-bg: var(--md-sys-color-surface-container-highest-solid, #333438);
-  --trb: 18px;
-  position: relative;
-  pointer-events: auto;
-  min-width: 220px;
-  max-width: 480px;
-  padding: 6px 16px 8px 16px;
-  border-radius: 0 0 22px 22px !important;
-  background: var(--toast-bg) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  display: flex;
-  flex-direction: column;
-  user-select: none;
-  transform-origin: top center;
-  box-shadow: none !important;
-  animation: dropletToastIn 340ms cubic-bezier(0.22, 1.35, 0.36, 1) both !important;
-  transition: max-height 250ms cubic-bezier(0.2, 0, 0, 1);
-}
-.ailu-toast.leaving { animation: dropletToastOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards !important; }
-.ailu-toast::before, .ailu-toast::after { content: ""; position: absolute; top: 0; width: var(--trb); height: var(--trb); pointer-events: none; }
-.ailu-toast::before { left: calc(var(--trb) * -1); background: radial-gradient(circle at 0 100%, transparent calc(var(--trb) - 0.5px), var(--toast-bg) var(--trb)); }
-.ailu-toast::after { right: calc(var(--trb) * -1); background: radial-gradient(circle at 100% 100%, transparent calc(var(--trb) - 0.5px), var(--toast-bg) var(--trb)); }
-@keyframes dropletToastIn { 0% { opacity: 0; transform: translateY(-100%) scaleY(0.4) scaleX(0.75); } 65% { opacity: 1; transform: translateY(0) scaleY(1.06) scaleX(0.97); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes dropletToastOut { 0% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-100%) scaleY(0.5) scaleX(0.8); } }
-body.perf .ailu-toast, body.perf .ailu-toast.leaving { animation: none !important; }
-
-.toast-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 4px;
-  min-height: 34px;
-  cursor: pointer;
-  overflow: hidden;
-  box-sizing: border-box;
-  animation: toastRowEnter 220ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-.toast-row + .toast-row {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
-}
-.toast-row.row-leaving {
-  animation: toastRowLeave 220ms cubic-bezier(0.2, 0, 0, 1) forwards !important;
-  pointer-events: none;
-}
-@keyframes toastRowEnter {
-  0% { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; transform: translateY(6px); }
-  100% { opacity: 1; max-height: 60px; padding-top: 6px; padding-bottom: 6px; transform: translateY(0); }
-}
-@keyframes toastRowLeave {
-  0% { opacity: 1; max-height: 60px; padding-top: 6px; padding-bottom: 6px; transform: translateY(0); }
-  100% { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; transform: translateY(-6px); }
-}
-body.perf .toast-row,
-body.perf .toast-row.row-leaving {
-  animation: none !important;
-}
-
-.toast-row .toast-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-}
-.toast-row.info .toast-icon { color: var(--md-sys-color-primary); }
-.toast-row.success .toast-icon { color: #388e3c; }
-.toast-row.warning .toast-icon { color: #f9a825; }
-.toast-row.error .toast-icon { color: var(--md-sys-color-error, #ff5449); }
-
-.toast-row .toast-text {
-  flex: 1;
-  color: var(--md-sys-color-on-surface);
-  font-size: 15px;
-  font-weight: 500;
-  max-width: 420px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.toast-badge {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 16%, transparent);
-  color: var(--md-sys-color-on-surface);
-  line-height: 1.3;
-  flex-shrink: 0;
-  margin-left: 6px;
-  animation: toastBadgePop 180ms cubic-bezier(0.2, 0, 0, 1);
-}
-@keyframes toastBadgePop {
-  0% { transform: scale(0.7); }
-  50% { transform: scale(1.25); }
-  100% { transform: scale(1); }
-}
-body.perf .toast-badge { animation: none !important; }
 
 .app-splash-screen {
   position: fixed;

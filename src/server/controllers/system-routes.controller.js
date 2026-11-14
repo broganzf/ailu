@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const http = require('http');
+const { safeJsonParse } = require('../utils/sanitizers');
 
 let DEFAULTS_FILE = '';
 let MAX_BODY_BYTES = 2 * 1024 * 1024;

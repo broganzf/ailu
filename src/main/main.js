@@ -190,7 +190,12 @@ const {
   persistWindowState
 } = setupStorageAndWindow({
   DATA_DIR,
-  getMainWindow: () => mainWindow
+  getMainWindow: () => mainWindow,
+  windowStatePath,
+  CACHE_FILE,
+  PRIMARY_STORAGE_FILE,
+  FALLBACK_STORAGE_FILE,
+  getIsMiniWindow: () => isMiniWindow
 });
 
 async function createWindow() {
@@ -227,6 +232,12 @@ async function createWindow() {
                                    spellcheck: false
                                    }
     });
+
+    if (process.env.AILU_DEBUG === '1') {
+      mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+        console.log(`[Renderer] [${level}] ${message} (${sourceId}:${line})`);
+      });
+    }
 
     if (savedState?.isMaximized) {
       mainWindow.maximize();
@@ -270,6 +281,8 @@ async function createWindow() {
         require('./updater').initUpdater(() => mainWindow);
       });
     }
+
+
 
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
       shell.openExternal(url);
@@ -819,7 +832,12 @@ async function createWindow() {
         getMiniWindow: () => miniWindow,
         setMiniWindow: (w) => { miniWindow = w; },
         safeSend,
-        getGlobalShortcutsEnabled: () => globalShortcutsEnabled
+        getGlobalShortcutsEnabled: () => globalShortcutsEnabled,
+        GLOBAL_SHORTCUTS,
+        syncWindowButtons,
+        clampBoundsToDisplay,
+        getIsMiniWindow: () => isMiniWindow,
+        setIsMiniWindow: (v) => { isMiniWindow = v; }
       });
 
         ipcMain.handle('get-app-version', () => app.getVersion());

@@ -21,6 +21,7 @@ let checkProxyAlive = async () => false;
 let executeYtDlp = async () => '';
 let setServerActiveProxy = () => {};
 let getServerActiveProxy = () => '';
+let httpGetJson = async () => null;
 
 function initSystemRoutesController(deps) {
   if (deps.DEFAULTS_FILE) DEFAULTS_FILE = deps.DEFAULTS_FILE;
@@ -40,6 +41,10 @@ function initSystemRoutesController(deps) {
   if (deps.getServerActiveProxy) getServerActiveProxy = deps.getServerActiveProxy;
   if (deps.handleGetDefaultSettings) handleGetDefaultSettings = deps.handleGetDefaultSettings;
   if (deps.handleSaveDefaultSettings) handleSaveDefaultSettings = deps.handleSaveDefaultSettings;
+  if (deps.httpGetJson) httpGetJson = deps.httpGetJson;
+  else {
+    try { httpGetJson = require('./youtube-direct.controller').httpGetJson; } catch (_) {}
+  }
 }
 
 let handleGetDefaultSettings = () => {};

@@ -18,6 +18,8 @@ let boundMap = null;
 let fetchItunesJson = null;
 let isTextExplicit = null;
 let resolveCandidate = null;
+let httpGetJson = null;
+let ytmusicSearch = async () => [];
 
 function initDiscoveryController(opts = {}) {
   if (opts.fetchYandexRussiaChart) fetchYandexRussiaChart = opts.fetchYandexRussiaChart;
@@ -32,6 +34,14 @@ function initDiscoveryController(opts = {}) {
   if (opts.fetchItunesJson) fetchItunesJson = opts.fetchItunesJson;
   if (opts.isTextExplicit) isTextExplicit = opts.isTextExplicit;
   if (opts.resolveCandidate) resolveCandidate = opts.resolveCandidate;
+  if (opts.httpGetJson) httpGetJson = opts.httpGetJson;
+  if (!httpGetJson) {
+    try { httpGetJson = require('./youtube-direct.controller').httpGetJson; } catch (_) {}
+  }
+  if (opts.ytmusicSearch) ytmusicSearch = opts.ytmusicSearch;
+  if (!ytmusicSearch) {
+    try { ytmusicSearch = require('./search.controller').ytmusicSearch; } catch (_) {}
+  }
 }
 
 async function handleTopChart(req, res) {

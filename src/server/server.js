@@ -559,7 +559,9 @@ discoveryController.initDiscoveryController({
   boundMap,
   fetchItunesJson,
   isTextExplicit,
-  resolveCandidate
+  resolveCandidate,
+  httpGetJson,
+  ytmusicSearch
 });
 
 const vkController = require('./controllers/vk.controller');
@@ -782,7 +784,8 @@ systemRoutesController.initSystemRoutesController({
   setServerActiveProxy: (p) => { serverActiveProxy = p; },
   getServerActiveProxy: () => serverActiveProxy,
   handleGetDefaultSettings,
-  handleSaveDefaultSettings
+  handleSaveDefaultSettings,
+  httpGetJson
 });
 
 const mediaRoutesController = require('./controllers/media-routes.controller');

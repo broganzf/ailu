@@ -2,8 +2,16 @@ const { app, screen, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-function setupStorageAndWindow({ DATA_DIR, getMainWindow }) {
-function getActiveStorageFile() {
+function setupStorageAndWindow({
+  DATA_DIR,
+  getMainWindow,
+  windowStatePath = path.join(app.getPath('userData'), 'window-state.json'),
+  CACHE_FILE = path.join(app.getPath('userData'), 'cache.json'),
+  PRIMARY_STORAGE_FILE = path.join(__dirname, '../storage.json'),
+  FALLBACK_STORAGE_FILE = path.join(app.getPath('userData'), 'storage.json'),
+  getIsMiniWindow = () => false
+} = {}) {
+  function getActiveStorageFile() {
     if (process.platform === 'darwin' || app.isPackaged) {
       return FALLBACK_STORAGE_FILE;
     }
@@ -16,8 +24,8 @@ function getActiveStorageFile() {
   }
 
   function readStorageDiskSync() {
-    const file = getActiveStorageFile();
     try {
+      const file = getActiveStorageFile();
       if (fs.existsSync(file)) {
         const raw = fs.readFileSync(file, 'utf8').trim();
         if (raw) {
@@ -33,15 +41,19 @@ function getActiveStorageFile() {
 
   function writeStorageDiskSync(data) {
     if (!data || typeof data !== 'object') return;
-    const file = getActiveStorageFile();
-    const tmpFile = file + '.tmp';
     try {
-      fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf8');
-      fs.renameSync(tmpFile, file);
-    } catch (_) {
+      const file = getActiveStorageFile();
+      const tmpFile = file + '.tmp';
       try {
-        fs.writeFileSync(FALLBACK_STORAGE_FILE, JSON.stringify(data, null, 2), 'utf8');
-      } catch (_) {}
+        fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf8');
+        fs.renameSync(tmpFile, file);
+      } catch (_) {
+        try {
+          fs.writeFileSync(FALLBACK_STORAGE_FILE, JSON.stringify(data, null, 2), 'utf8');
+        } catch (_) {}
+      }
+    } catch (e) {
+      console.warn('[ailu] writeStorageDiskSync error:', e.message);
     }
   }
 
@@ -50,7 +62,12 @@ function getActiveStorageFile() {
   let storageDirty = false;
 
   ipcMain.on('storage-get-all-sync', (event) => {
-    event.returnValue = latestStorageSnapshot || readStorageDiskSync();
+    try {
+      event.returnValue = latestStorageSnapshot || readStorageDiskSync() || {};
+    } catch (e) {
+      console.warn('[ailu] storage-get-all-sync error:', e);
+      event.returnValue = latestStorageSnapshot || {};
+    }
   });
 
   ipcMain.on('storage-save-batch', (event, data) => {
@@ -177,11 +194,12 @@ function getActiveStorageFile() {
   }
 
   function persistWindowState() {
-    if (isMiniWindow) return;
-    if (!(typeof getMainWindow === "function" ? getMainWindow() : null) || (typeof getMainWindow === "function" ? getMainWindow() : null)?.isDestroyed()) return;
-    const isMaximized = (typeof getMainWindow === "function" ? getMainWindow() : null)?.isMaximized();
-    const isFullScreen = (typeof getMainWindow === "function" ? getMainWindow() : null)?.isFullScreen();
-    const bounds = isMaximized || isFullScreen ? (typeof getMainWindow === "function" ? getMainWindow() : null)?.getNormalBounds() : (typeof getMainWindow === "function" ? getMainWindow() : null)?.getBounds();
+    if (typeof getIsMiniWindow === 'function' ? getIsMiniWindow() : false) return;
+    const win = typeof getMainWindow === 'function' ? getMainWindow() : null;
+    if (!win || win.isDestroyed()) return;
+    const isMaximized = win.isMaximized();
+    const isFullScreen = win.isFullScreen();
+    const bounds = isMaximized || isFullScreen ? win.getNormalBounds() : win.getBounds();
     try {
       fs.mkdirSync(path.dirname(windowStatePath), { recursive: true });
       fs.writeFileSync(windowStatePath, JSON.stringify({

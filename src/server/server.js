@@ -1130,6 +1130,36 @@ mediaRoutesController.initMediaRoutesController({
   handleLyrics
 });
 
+const discoveryMediaRoutesController = require('./controllers/discovery-media-routes.controller');
+const { handleDiscoveryAndImportRoute } = discoveryMediaRoutesController;
+
+discoveryMediaRoutesController.initDiscoveryMediaRoutesController({
+  handleBrandIcon,
+  handleSpotifyImport,
+  handleAppleImport,
+  handleYandexImport,
+  handlePlaylistImport,
+  handleTikTokImport,
+  handleVkImport,
+  fetchTrackCoverUrl,
+  fetchTrackCredits,
+  handleAlbumSearch,
+  handlePlaylistSearch,
+  handleAlbumTracks,
+  handleHotPicks,
+  handleSpotifyAuthRoute,
+  handleSearch,
+  handleVibeRecommendations,
+  checkNetConnectivity,
+  handleTrending,
+  handleTopChart,
+  hasYtLoginCookies,
+  fetchYoutubeAccountProfileFromCookies,
+  fetchArtistInfo,
+  safeJsonParse,
+  MAX_BODY_BYTES
+});
+
 const server = http.createServer((req, res) => {
   const _reqId = ++activeReqSeq;
   const _reqPath = String(req.url || '').split('?')[0];
@@ -1210,144 +1240,8 @@ async function requestHandler(req, res) {
 
   if (await handleMediaStreamRoute(req, res, parsedUrl)) return;
 
-  if (parsedUrl.pathname === '/api/brand-icon') {
-    return handleBrandIcon(req, res, parsedUrl.query.name || '');
-  }
-
-  if (parsedUrl.pathname === '/api/spotify-import') {
-    const spotifyUrl = parsedUrl.query.url || '';
-    return handleSpotifyImport(req, res, spotifyUrl);
-  }
-
-  if (parsedUrl.pathname === '/api/apple-import') {
-    const appleUrl = parsedUrl.query.url || '';
-    return handleAppleImport(req, res, appleUrl);
-  }
-
-  if (parsedUrl.pathname === '/api/yandex-import') {
-    const yandexUrl = parsedUrl.query.url || '';
-    return handleYandexImport(req, res, yandexUrl);
-  }
-
-  if (parsedUrl.pathname === '/api/playlist-import') {
-    const playlistUrl = parsedUrl.query.url || '';
-    return handlePlaylistImport(req, res, playlistUrl);
-  }
-
-  if (parsedUrl.pathname === '/api/tiktok-import') {
-    if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });
-      req.on('end', () => {
-        const payload = safeJsonParse(body, {});
-        const inputUrl = payload.url || parsedUrl.query.url || '';
-        return handleTikTokImport(req, res, inputUrl);
-      });
-      return;
-    }
-    const inputUrl = parsedUrl.query.url || '';
-    return handleTikTokImport(req, res, inputUrl);
-  }
-
-  if (parsedUrl.pathname === '/api/vk-import') {
-    if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });
-      req.on('end', () => {
-        const payload = safeJsonParse(body, {});
-        return handleVkImport(req, res, payload);
-      });
-      return;
-    }
-    const payload = { url: parsedUrl.query.url || '', text: parsedUrl.query.text || '' };
-    return handleVkImport(req, res, payload);
-  }
-
-  if (parsedUrl.pathname === '/api/track-cover') {
-    const artist = (parsedUrl.query && parsedUrl.query.artist) || '';
-    const title = (parsedUrl.query && parsedUrl.query.title) || '';
-    const cover = await fetchTrackCoverUrl(artist, title);
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: !!cover, cover: cover || '' }));
-  }
-
-  if (parsedUrl.pathname === '/api/track-credits') {
-    const artist = (parsedUrl.query && parsedUrl.query.artist) || '';
-    const title = (parsedUrl.query && parsedUrl.query.title) || '';
-    const credits = await fetchTrackCredits(artist, title);
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, credits }));
-  }
-
-  if (parsedUrl.pathname === '/api/albums/search') {
-    return handleAlbumSearch(req, res, parsedUrl);
-  }
-
-  if (parsedUrl.pathname === '/api/playlists/search') {
-    return handlePlaylistSearch(req, res, parsedUrl);
-  }
-
-  if (parsedUrl.pathname === '/api/albums/tracks' || parsedUrl.pathname === '/api/album' || parsedUrl.pathname === '/api/album-tracks') {
-    return handleAlbumTracks(req, res, parsedUrl);
-  }
-
-  if (parsedUrl.pathname === '/api/hot') {
-    return handleHotPicks(req, res, parsedUrl);
-  }
-
-  if (await handleSpotifyAuthRoute(req, res, parsedUrl)) {
+  if (await handleDiscoveryAndImportRoute(req, res, parsedUrl)) {
     return;
-  }
-
-  if (parsedUrl.pathname === '/api/search') {
-    const q = parsedUrl.query.q || '';
-    const platform = parsedUrl.query.platform || 'ytmusic';
-    const limit = parseInt(parsedUrl.query.limit || '12', 10);
-    const offset = parseInt(parsedUrl.query.offset || '0', 10);
-    return handleSearch(req, res, q, platform, limit, offset);
-  }
-
-  if (parsedUrl.pathname === '/api/vibe' && req.method === 'POST') {
-    let body = '';
-    req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });
-    req.on('end', () => {
-      const payload = safeJsonParse(body, {});
-      handleVibeRecommendations(req, res, payload);
-    });
-    return;
-  }
-
-  if (parsedUrl.pathname === '/api/net-check') {
-    const online = await checkNetConnectivity();
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ online: Boolean(online) }));
-  }
-
-  if (parsedUrl.pathname === '/api/trending') {
-    return handleTrending(req, res);
-  }
-
-  if (parsedUrl.pathname === '/api/top-chart') {
-    return handleTopChart(req, res);
-  }
-
-  if (parsedUrl.pathname === '/api/youtube-account-info') {
-    const loggedIn = hasYtLoginCookies();
-    const user = loggedIn ? await fetchYoutubeAccountProfileFromCookies() : null;
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, loggedIn, user }));
-  }
-
-  if (parsedUrl.pathname === '/api/artist') {
-    const name = parsedUrl.query.name || '';
-    const hintTrack = parsedUrl.query.hintTrack || '';
-    if (!name) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: 'Missing artist name' }));
-    }
-    const info = await fetchArtistInfo(name, hintTrack);
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, artist: info }));
   }
 
   if (await handleMediaPlaybackRoute(req, res, parsedUrl)) return;

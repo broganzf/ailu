@@ -10,14 +10,17 @@
 @import url('./styles/components/lyrics-view.css');
 @import url('./styles/components/playlist-view.css');
 @import url('./styles/components/my-wave.css');
-@import url('./styles/components/pack2.css');
-@import url('./styles/components/tv-karaoke.css');
+@import url('./styles/components/pack2-1.css');
+@import url('./styles/components/pack2-2.css');
+@import url('./styles/components/tv-karaoke-base.css');
+@import url('./styles/components/tv-karaoke-controls.css');
 @import url('./styles/components/right-panel.css');
 @import url('./styles/components/album-view.css');
 @import url('./styles/components/search-view.css');
 @import url('./styles/components/presets.css');
 @import url('./styles/components/equalizer.css');
-@import url('./styles/components/ui-pack.css');
+@import url('./styles/components/ui-pack-1.css');
+@import url('./styles/components/ui-pack-2.css');
 @import url('./styles/components/master-overrides.css');
 
 *, *::before, *::after {

@@ -321,7 +321,8 @@ const {
   rankCandidates,
   resolveCandidate,
   pickWeightedSeeds,
-  recommendVibeTracks
+  recommendVibeTracks,
+  handleVibeRecommendations
 } = vibeController;
 
 
@@ -366,39 +367,6 @@ const {
   handleSearch
 } = searchController;
 
-
-async function handleVibeRecommendations(req, res, payload) {
-  const historyTracks = Array.isArray(payload?.history) ? payload.history : [];
-  const favoriteTracks = Array.isArray(payload?.favorites) ? payload.favorites : [];
-  const platform = 'youtube';
-  const limit = Math.max(4, Math.min(parseInt(payload?.limit || '10', 10) || 10, 16));
-  const clientProfile = payload?.clientProfile || null;
-  const extra = {
-    seeds: payload?.seeds,
-    avoid: payload?.avoid,
-    refresh: payload?.refresh
-  };
-
-  try {
-    const vibePromise = recommendVibeTracks(historyTracks, favoriteTracks, platform, limit, clientProfile, extra);
-    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Vibe recommendation timeout')), 7000));
-    const result = await Promise.race([vibePromise, timeoutPromise]);
-    if (result && Array.isArray(result.tracks)) {
-      result.tracks.forEach(c => {
-        if (c && (c.platform === 'youtube' || !c.platform)) {
-          c.artist = stripYoutubeTopic(c.artist);
-        }
-      });
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, ...result }));
-  } catch (error) {
-    if (!res.writableEnded) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, tracks: [], error: error.message }));
-    }
-  }
-}
 
 const chartsController = require('./controllers/charts.controller');
 const {

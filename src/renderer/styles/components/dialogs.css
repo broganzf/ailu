@@ -71,6 +71,9 @@
 }
 .settings-title-group {
   display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 .dialog-inputs {
   display: flex;
@@ -253,3 +256,6 @@
 .full-width { width: 100%; }
 
 .btn-icon-pill, .pill-btn, button[class*="pill"] {
+  will-change: border-radius, transform;
+  transform: translateZ(0);
+}

@@ -807,180 +807,25 @@ async function createWindow() {
         'CommandOrControl+Shift+Down': 'seek-back'
       };
       let globalShortcutsEnabled = !!readStartupConfig().globalShortcuts;
-      function syncGlobalShortcuts() {
-        const legacy = [
-          'CommandOrControl+Alt+Shift+Right',
-          'CommandOrControl+Alt+Shift+Left',
-          'CommandOrControl+Alt+Shift+Up',
-          'CommandOrControl+Alt+Shift+Down'
-        ];
-        for (const k of [...Object.keys(GLOBAL_SHORTCUTS), ...legacy]) {
-          try { globalShortcut.unregister(k); } catch (e) {}
-        }
-        if (!globalShortcutsEnabled) return;
-        for (const [accel, action] of Object.entries(GLOBAL_SHORTCUTS)) {
-          try {
-            globalShortcut.register(accel, () => {
-              if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('media-control', action);
-            });
-          } catch (e) {}
-        }
-      }
-
-      let preMiniLyricsH = null;
-      ipcMain.removeHandler('toggle-mini-window');
-      ipcMain.handle('toggle-mini-window', () => {
-        if (!mainWindow || mainWindow.isDestroyed()) return false;
-        if (!isMiniWindow) {
-          isMiniWindow = true;
-          preMiniBounds = mainWindow.isMaximized() ? mainWindow.getNormalBounds() : mainWindow.getBounds();
-          if (mainWindow.isMaximized()) mainWindow.unmaximize();
-          mainWindow.setMinimumSize(280, 115);
-          mainWindow.setSize(380, 160);
-          mainWindow.setAlwaysOnTop(true);
-          syncWindowButtons();
-          return true;
-        } else {
-          isMiniWindow = false;
-          preMiniLyricsH = null;
-          mainWindow.setAlwaysOnTop(false);
-          syncWindowButtons();
-          mainWindow.setMinimumSize(800, 540);
-          if (preMiniBounds) {
-            mainWindow.setBounds(clampBoundsToDisplay(preMiniBounds));
-          } else {
-            mainWindow.setSize(1000, 700);
-          }
-          return false;
-        }
+      const { registerShortcutsAndMiniWindow } = require('./shortcuts-ipc');
+      const { syncGlobalShortcuts } = registerShortcutsAndMiniWindow({
+        getMainWindow: () => mainWindow,
+        getMiniWindow: () => miniWindow,
+        setMiniWindow: (w) => { miniWindow = w; },
+        safeSend,
+        getGlobalShortcutsEnabled: () => globalShortcutsEnabled
       });
 
-      ipcMain.removeHandler('set-mini-lyrics');
-      ipcMain.handle('set-mini-lyrics', (e, enabled) => {
-        if (!mainWindow || mainWindow.isDestroyed() || !isMiniWindow) return false;
-        const bounds = mainWindow.getBounds();
-        const display = screen.getDisplayMatching(bounds);
-        const maxH = Math.floor(display.workArea.height * 0.9);
-        if (enabled) {
-          if (!preMiniLyricsH) preMiniLyricsH = bounds.height;
-          mainWindow.setMinimumSize(320, 240);
-          const targetH = Math.min(Math.max(bounds.height, 360), maxH);
-          if (bounds.y + targetH > display.workArea.y + display.workArea.height) {
-            const newY = Math.max(display.workArea.y, display.workArea.y + display.workArea.height - targetH);
-            mainWindow.setBounds({ x: bounds.x, y: newY, width: bounds.width, height: targetH });
-          } else {
-            mainWindow.setSize(bounds.width, targetH);
-          }
-        } else {
-          mainWindow.setMinimumSize(320, 140);
-          const targetH = preMiniLyricsH || 160;
-          mainWindow.setSize(bounds.width, targetH);
-          preMiniLyricsH = null;
-        }
-        return true;
+        ipcMain.handle('get-app-version', () => app.getVersion());
+
+      const { registerPlaylistAccountIPC } = require('./playlist-account-ipc');
+      registerPlaylistAccountIPC({
+        getMainWindow: () => mainWindow,
+        encryptAccount,
+        decryptAccount
       });
 
-      ipcMain.handle('get-app-version', () => app.getVersion());
-
-      ipcMain.handle('save-playlists-json', async (event, payload) => {
-        const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
-        const defaultName = payload && payload.defaultName ? payload.defaultName : 'playlists.json';
-        const content = payload && payload.content ? payload.content : '';
-        const r = await dialog.showSaveDialog(win, {
-          title: 'Export playlists as JSON',
-          defaultPath: defaultName,
-          filters: [{ name: 'JSON', extensions: ['json'] }]
-        });
-        if (r.canceled || !r.filePath) return { canceled: true };
-        await fs.promises.writeFile(r.filePath, content, 'utf8');
-        return { success: true, filePath: r.filePath };
-      });
-
-      ipcMain.handle('account-export', async (event, payload) => {
-        try {
-          const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
-          const r = await dialog.showSaveDialog(win, {
-            title: 'Export Ailu account',
-            defaultPath: 'ailu-account.ailuacc',
-            filters: [{ name: 'Ailu Account (.ailuacc)', extensions: ['ailuacc', 'rfacc'] }]
-          });
-          if (r.canceled || !r.filePath) return { canceled: true };
-          const buffer = encryptAccount(payload || {});
-          await fs.promises.writeFile(r.filePath, buffer);
-          return { success: true, filePath: r.filePath };
-        } catch (err) {
-          return { success: false, error: err.message };
-        }
-      });
-
-      ipcMain.handle('account-import', async (event) => {
-        try {
-          const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
-          const r = await dialog.showOpenDialog(win, {
-            title: 'Import Ailu account',
-            properties: ['openFile'],
-            filters: [{ name: 'Ailu Account (.ailuacc)', extensions: ['ailuacc', 'rfacc'] }]
-          });
-          if (r.canceled || !r.filePaths || !r.filePaths.length) return { canceled: true };
-          const buffer = await fs.promises.readFile(r.filePaths[0]);
-          const data = decryptAccount(buffer);
-          return { success: true, data, filePath: r.filePaths[0] };
-        } catch (err) {
-          return { success: false, error: err.message };
-        }
-      });
-
-      ipcMain.handle('show-playlist-context-menu', async (event, playlistId, options = {}) => {
-        const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
-        const currentSort = (options && options.currentSort) || (typeof playlistId === 'object' && playlistId ? playlistId.currentSort : '') || 'manual';
-        return new Promise((resolve) => {
-          const menu = Menu.buildFromTemplate([
-            {
-              label: 'Sort',
-              submenu: [
-                {
-                  label: 'Manual order',
-                  type: 'radio',
-                  checked: currentSort === 'manual',
-                  click: () => resolve('sort-manual')
-                },
-                {
-                  label: 'Date added (newest)',
-                  type: 'radio',
-                  checked: currentSort === 'added-desc',
-                  click: () => resolve('sort-added-desc')
-                },
-                {
-                  label: 'Date added (oldest)',
-                  type: 'radio',
-                  checked: currentSort === 'added-asc',
-                  click: () => resolve('sort-added-asc')
-                }
-              ]
-            },
-            { type: 'separator' },
-            {
-              label: 'Download all',
-              click: () => resolve('download')
-            },
-            {
-              label: 'Export as JSON',
-              click: () => resolve('export')
-            },
-            { type: 'separator' },
-            {
-              label: 'Delete playlist',
-              click: () => resolve('delete')
-            }
-          ]);
-          menu.popup({
-            window: win,
-            callback: () => resolve(null)
-          });
-        });
-      });
-
-      const { registerYouTubeAuthIPC } = require('./youtube-auth-ipc');
+        const { registerYouTubeAuthIPC } = require('./youtube-auth-ipc');
       const { exportYoutubeCookiesToDisk, hasValidYtCookiesFile } = registerYouTubeAuthIPC({
         DATA_DIR,
         getMainWindow: () => mainWindow,

@@ -169,70 +169,15 @@ function boundMap(map, maxSize = 35) {
 }
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
-const SAFE_MEDIA_URL = /^https?:\/\//i;
-
-function isSafeMediaUrl(value) {
-  return typeof value === 'string' && SAFE_MEDIA_URL.test(value);
-}
-
-function ipv4IsPrivate(a, b) {
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  return false;
-}
-
-function isPrivateIp(address) {
-  const kind = net.isIP(address);
-  if (kind === 4) {
-    const p = address.split('.').map(Number);
-    return ipv4IsPrivate(p[0], p[1]);
-  }
-  if (kind === 6) {
-    const h = address.toLowerCase();
-    if (h === '::' || h === '::1') return true;
-    if (h.startsWith('fe8') || h.startsWith('fe9') || h.startsWith('fea') || h.startsWith('feb')) return true;
-    if (h.startsWith('fc') || h.startsWith('fd')) return true;
-    const mapped = h.match(/^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (mapped) return ipv4IsPrivate(Number(mapped[1]), Number(mapped[2]));
-    return false;
-  }
-  return true;
-}
-
-function normalizeNumericHost(h) {
-  if (/^\d+$/.test(h) && h.length < 11) {
-    const n = Number(h);
-    if (n >= 0 && n <= 0xffffffff) {
-      return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
-    }
-  }
-  const hex = h.match(/^0x([0-9a-f]+)$/);
-  if (hex) {
-    const n = parseInt(hex[1], 16);
-    if (n >= 0 && n <= 0xffffffff) {
-      return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
-    }
-  }
-  return null;
-}
-
-async function isPrivateHost(hostname) {
-  let host = (hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-  if (!host) return true;
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return true;
-  const numeric = normalizeNumericHost(host);
-  if (numeric) host = numeric;
-  if (net.isIP(host)) return isPrivateIp(host);
-  try {
-    const addrs = await dns.promises.lookup(host, { all: true });
-    if (!addrs.length) return true;
-    return addrs.some((a) => isPrivateIp(a.address));
-  } catch (e) {
-    return true;
-  }
-}
+const {
+  SAFE_MEDIA_URL,
+  isSafeMediaUrl,
+  ipv4IsPrivate,
+  isPrivateIp,
+  normalizeNumericHost,
+  isPrivateHost,
+  parseByteRange
+} = require("./utils/network");
 
 function streamFileToResponse(stream, res) {
   stream.on('error', () => {
@@ -248,27 +193,6 @@ function streamFileToResponse(stream, res) {
 
 const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
-function parseByteRange(rangeHeader, fileSize) {
-  const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
-  if (!match) return null;
-  const startRaw = match[1];
-  const endRaw = match[2];
-  if (startRaw === '' && endRaw === '') return null;
-  let start;
-  let end;
-  if (startRaw === '') {
-    const suffix = parseInt(endRaw, 10);
-    if (!Number.isFinite(suffix) || suffix <= 0) return null;
-    start = Math.max(0, fileSize - suffix);
-    end = fileSize - 1;
-  } else {
-    start = parseInt(startRaw, 10);
-    end = endRaw === '' ? fileSize - 1 : parseInt(endRaw, 10);
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= fileSize) return null;
-  if (end >= fileSize) end = fileSize - 1;
-  return { start, end };
-}
 
 if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
 if (!fs.existsSync(CUSTOM_LYRICS_DIR)) fs.mkdirSync(CUSTOM_LYRICS_DIR, { recursive: true });
@@ -690,84 +614,12 @@ function isDuplicateOrVariantTrack(a, b) {
   return false;
 }
 
-function normalizeTrack(track) {
-  if (!track || typeof track !== 'object') return null;
-  const title = String(track.title || '').trim();
-  const artist = String(track.artist || '').trim();
-  const id = String(track.id || track.url || `${artist.toLowerCase()}:${title.toLowerCase()}`).trim();
-  if (!id && !title) return null;
-  return {
-    id,
-    title: title || 'untitled',
-    artist: artist || 'unknown artist',
-    duration: Number(track.duration) || 0,
-    thumbnail: track.thumbnail || '',
-    url: track.url || '',
-    platform: track.platform || 'soundcloud',
-    searchQuery: track.searchQuery || ''
-  };
-}
-
-function normalizeArtistName(name) {
-  return String(name || '')
-    .replace(/\b(official|vevo|records|topic)\b/gi, '')
-    .replace(/[^\w\s&-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
-}
-
-function trackFingerprint(track) {
-  const clean = normalizeTrack(track);
-  if (!clean) return '';
-  return getTrackNormalizedKey(clean.artist, clean.title);
-}
-
-function cleanSearchResults(tracks, query) {
-  const queryTokens = String(query || '').toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(token => token.length > 1);
-  const minimumRelevance = queryTokens.length > 1 ? Math.max(2, Math.ceil(queryTokens.length / 2)) : queryTokens.length;
-  const seenIds = new Set();
-  const seenTracks = new Set();
-  return (Array.isArray(tracks) ? tracks : [])
-    .map((track, index) => {
-      const clean = normalizeTrack(track);
-      if (!clean) return null;
-      if (/\b\d+\s*(?:hours?|hrs?)\b/i.test(clean.title) ||
-          /\b(?:tiktok|nightcore)\s+audios?\b/i.test(clean.title) ||
-          /\b(?:playlist|compilation)\s+of\b/i.test(clean.title)) return null;
-      const text = `${clean.title} ${clean.artist}`.toLowerCase()
-        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-        .split(/\s+/)
-        .filter(Boolean);
-      const words = new Set(text);
-      const titleWords = new Set(clean.title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean));
-      const artistWords = new Set(clean.artist.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean));
-      const relevance = queryTokens.reduce((score, token) => score + (words.has(token) ? 1 : 0), 0);
-      const titleRelevance = queryTokens.reduce((score, token) => score + (titleWords.has(token) ? 1 : 0), 0);
-      const artistRelevance = queryTokens.reduce((score, token) => score + (artistWords.has(token) ? 1 : 0), 0);
-      return { track, index, clean, relevance, titleRelevance, artistRelevance };
-    })
-    .filter(item => item && (!queryTokens.length ||
-      (item.relevance >= minimumRelevance &&
-        (queryTokens.length < 2 ||
-          (item.titleRelevance > 0 && item.artistRelevance > 0) ||
-          item.titleRelevance === queryTokens.length ||
-          item.artistRelevance === queryTokens.length))))
-    .sort((a, b) => b.relevance - a.relevance || a.index - b.index)
-    .filter(({ track, clean }) => {
-      const idKey = clean.id ? `${clean.platform}:${clean.id}` : '';
-      const fingerprint = trackFingerprint(track);
-      if (idKey && seenIds.has(idKey)) return false;
-      if (fingerprint && seenTracks.has(fingerprint)) return false;
-      if (idKey) seenIds.add(idKey);
-      if (fingerprint) seenTracks.add(fingerprint);
-      return true;
-    })
-    .map(item => item.track);
-}
+const {
+  normalizeTrack,
+  normalizeArtistName,
+  trackFingerprint
+} = require("./utils/sanitizers");
+const { cleanSearchResults } = require("./utils/search-cleanup");
 
 const recentlyRecommendedTrackIds = new Set();
 const recentlyRecommendedKeys = new Set();

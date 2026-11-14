@@ -829,8 +829,7 @@ async function createWindow() {
       const { exportYoutubeCookiesToDisk, hasValidYtCookiesFile } = registerYouTubeAuthIPC({
         DATA_DIR,
         getMainWindow: () => mainWindow,
-        safeSend,
-        CLEAN_LOGIN_UA
+        safeSend
       });
         function setupTray() {
         try {

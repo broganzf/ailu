@@ -1785,64 +1785,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   var isDraggingTvkSeek = false;
   var m3c = { canvas: null, ctx: null, img: new Image(), imgReady: false, from: 0, to: 0, start: 0, raf: 0, last: 0, phase: 0, hoverProgress: 0, isHovered: false, rotation: 0, rotRate: 0.25, targetRate: 0.25 };
 
-  function escapeHtml(value) {
-    return String(value == null ? '' : value)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-  window.escapeHtml = escapeHtml;
-
-  function cleanTrackId(id) {
-    return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
-  }
-  window.cleanTrackId = cleanTrackId;
-  window.CleanTrackId = cleanTrackId;
-
-  function isStaticTikTokTrack(t) {
-    return Boolean(t && (t.isTikTok || t.staticAudio || t.platform === 'tiktok' || String(t.id || '').startsWith('tt_') || String(t.url || '').includes('/api/local-track?id=tt_')));
-  }
-  window.isStaticTikTokTrack = isStaticTikTokTrack;
-
-  function repairTikTokTrack(t) {
-    if (!t) return false;
-    const rawUrl = String(t.url || '');
-    const rawPre = String(t._preloadedStreamUrl || '');
-    const targetUrl = rawUrl.includes('id=tt_') ? rawUrl : (rawPre.includes('id=tt_') ? rawPre : '');
-    if (targetUrl) {
-      const m = targetUrl.match(/[?&]id=(tt_[^&]+)/);
-      if (m && m[1]) {
-        const restoredId = decodeURIComponent(m[1]);
-        let changed = false;
-        if (t.id !== restoredId) {
-          t.id = restoredId;
-          changed = true;
-        }
-        if (!t.isTikTok) { t.isTikTok = true; changed = true; }
-        if (!t.staticAudio) { t.staticAudio = true; changed = true; }
-        if (t.platform !== 'tiktok') { t.platform = 'tiktok'; changed = true; }
-        if (!t.isCached) { t.isCached = true; changed = true; }
-        const port = (window.state && window.state.serverPort) || (typeof state !== 'undefined' && state.serverPort) || '';
-        const localUrl = `http://127.0.0.1:${port}/api/local-track?id=${encodeURIComponent(cleanTrackId(restoredId))}`;
-        if (port && t.url !== localUrl) {
-          t.url = localUrl;
-          changed = true;
-        }
-        return changed;
-      }
-    } else if (isStaticTikTokTrack(t)) {
-      let changed = false;
-      if (!t.isTikTok) { t.isTikTok = true; changed = true; }
-      if (!t.staticAudio) { t.staticAudio = true; changed = true; }
-      if (t.platform !== 'tiktok') { t.platform = 'tiktok'; changed = true; }
-      if (!t.isCached) { t.isCached = true; changed = true; }
-      return changed;
-    }
-    return false;
-  }
-  window.repairTikTokTrack = repairTikTokTrack;
+  const escapeHtml = window.escapeHtml;
+  const cleanTrackId = window.cleanTrackId;
+  const isStaticTikTokTrack = window.isStaticTikTokTrack;
+  const repairTikTokTrack = window.repairTikTokTrack;
 
   function closeSbInlinePresets() {
     const sheet = document.getElementById('sb-inline-presets-sheet');

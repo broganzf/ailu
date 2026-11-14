@@ -108,27 +108,13 @@ function stripYoutubeTopic(artist) {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  var currentSidebarLibFilter = 'playlists';
-  var SIDEBAR_PINNED_TRACKS_KEY = 'ailu_sidebar_pinned_tracks';
-  var SIDEBAR_LIBRARY_TRACKS_KEY = 'ailu_sidebar_library_tracks';
-  var PINNED_PLAYLISTS_KEY = 'ailu_pinned_playlists';
-  var playlistRecsCache = new Map();
-  var manualLyricsOffset = 0, manualLyricsTargetOffset = 0, wheelRafId = 0, wheelReturnTimer = null;
-  var cachedActiveGapEl = null, cachedTvkScrubber = null, cachedLyricsValidLines = null, cachedLyricsRef = null;
-  var swiftRot = 0, swiftBars = null;
-  var activeStreamRecovery = null;
-  var state = { vibeTracks: [], _autoplayAnchorSeeds: [], _autoplayPool: [], isLoadingLyrics: false, lyricsLoaded: false };
-  window.state = state;
-  window.__ailuState = state;
-  var myWaveCurrentTracks = [];
-  var maybeShowYtAuthSheet = async function() {};
-  window.maybeShowYtAuthSheet = maybeShowYtAuthSheet;
-  try { localStorage.removeItem('ailu_stats'); } catch (e) {}
-
-  await HomeCache.init();
-
-  // Evaluates modular parts in the DOMContentLoaded scope
-  eval((window.__AILU_PARTS__ || []).join('\n'));
+  try {
+    const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+    const __runRenderer = new AsyncFunction((window.__AILU_PARTS__ || []).join('\n'));
+    await __runRenderer();
+  } catch (err) {
+    console.error('Renderer initialization error:', err);
+  }
 
   // Preserved for smoke test verification
   async function handleSpotifyLoginImport() {

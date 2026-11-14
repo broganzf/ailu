@@ -2,6 +2,7 @@
 @import url('./styles/components/toasts.css');
 @import url('./styles/components/playbar.css');
 @import url('./styles/components/sidebar.css');
+@import url('./styles/components/dialogs.css');
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -3060,77 +3061,6 @@ body.perf .lyric-gap-bars .gap-bar {
   100% { stroke-dasharray: 90, 200; stroke-dashoffset: -125px; }
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 99999;
-  opacity: 0;
-  pointer-events: none;
-  visibility: hidden;
-  transform: translateZ(0);
-  will-change: opacity;
-  transition: opacity 250ms cubic-bezier(0.2, 0, 0, 1), visibility 0s 250ms;
-}
-.modal-backdrop.visible {
-  opacity: 1;
-  pointer-events: auto;
-  visibility: visible;
-  transition: opacity 250ms cubic-bezier(0.2, 0, 0, 1), visibility 0s 0s;
-}
-
-.modal-backdrop.hidden {
-  display: flex !important;
-  visibility: hidden;
-  opacity: 0;
-}
-.modal-backdrop.hidden .settings-card,
-.modal-backdrop.hidden .dialog-card,
-.modal-backdrop.hidden .modal-card {
-  transform: scale(0.92);
-  opacity: 0;
-  transition: none;
-}
-.settings-card, .dialog-card, .modal-card {
-  width: 440px;
-  max-height: 85vh;
-  background: var(--md-sys-color-surface-container-high);
-  backdrop-filter: blur(24px) saturate(1.2);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
-  border: none;
-  border-radius: var(--md-shape-corner-xl);
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  overflow-y: auto;
-  transform-origin: center center;
-  transform: scale(0.96);
-  opacity: 0;
-  will-change: transform, opacity;
-  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms cubic-bezier(0.2, 0, 0, 1), background-color var(--transition-emphasized);
-}
-.modal-backdrop.visible .settings-card,
-.modal-backdrop.visible .dialog-card,
-.modal-backdrop.visible .modal-card {
-  transform: scale(1);
-  opacity: 1;
-  transition: transform 250ms cubic-bezier(0.2, 0, 0, 1), opacity 250ms cubic-bezier(0.2, 0, 0, 1), background-color var(--transition-emphasized);
-}
-.settings-card-header, .dialog-header, .modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.settings-title-group {
-  display: flex;
   align-items: center;
   gap: 8px;
 }
@@ -3550,34 +3480,6 @@ body.perf .lyric-gap-bars .gap-bar {
   border-radius: var(--md-shape-corner-full);
 }
 
-.dialog-inputs {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.dialog-label {
-  font-size: calc(12px * var(--font-scale, 1));
-  font-weight: 500;
-  color: var(--md-sys-color-on-surface-variant);
-}
-.pill-text-input {
-  background: var(--md-sys-color-surface-container);
-  border: none;
-  border-radius: var(--md-shape-corner-m);
-  padding: 12px 16px;
-  font-size: calc(13px * var(--font-scale, 1));
-  color: var(--md-sys-color-on-surface);
-  outline: none;
-}
-.pill-text-input:focus {
-  background: var(--md-sys-color-surface-container-highest);
-}
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
-}
 
 .add-playlist-track-preview {
   display: flex;
@@ -4471,158 +4373,6 @@ body.perf .lyric-gap-bars .gap-bar {
   color: var(--md-sys-color-on-secondary-container);
   font-weight: 700;
 }
-
-.m3-dropdown {
-  position: relative;
-  width: 100%;
-}
-
-.m3-dropdown-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  background: var(--md-sys-color-surface-container-highest);
-  border: none;
-  color: var(--md-sys-color-on-surface);
-  padding: 10px 14px;
-  border-radius: var(--md-shape-corner-m);
-  font-size: calc(14px * var(--font-scale, 1));
-  font-weight: 500;
-  font-family: var(--font-family);
-  text-align: left;
-  gap: 8px;
-  white-space: nowrap !important;
-  min-width: 0;
-}
-
-.m3-dropdown-label {
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  display: block;
-}
-
-#icon-pack-dropdown {
-  width: 236px !important;
-  flex-shrink: 0 !important;
-}
-
-.m3-dropdown-trigger:hover {
-  background: var(--md-sys-color-surface-container-high);
-}
-
-.m3-dropdown-trigger .m3-dropdown-arrow {
-  width: 18px;
-  height: 18px;
-  color: var(--md-sys-color-on-surface-variant);
-  transition: transform var(--transition-m3);
-  flex-shrink: 0;
-}
-
-.m3-dropdown.open .m3-dropdown-arrow {
-  transform: rotate(180deg);
-}
-
-.m3-dropdown-menu {
-  box-shadow: none !important;
-  border: none !important;
-  outline: none !important;
-  background: color-mix(in srgb, var(--md-sys-color-background-solid, #141418) var(--ui-alpha, 75%), transparent) !important;
-  backdrop-filter: blur(var(--panel-blur, 24px)) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(var(--panel-blur, 24px)) saturate(140%) !important;
-  border-radius: 18px !important;
-  padding: 6px !important;
-  box-sizing: border-box !important;
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 100;
-  transform-origin: top center;
-  visibility: hidden;
-  opacity: 0;
-  transform: translateY(-4px) scale(0.97);
-  pointer-events: none;
-  transition: opacity 130ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 150ms !important;
-}
-
-.m3-dropdown.open .m3-dropdown-menu {
-  visibility: visible !important;
-  opacity: 1 !important;
-  transform: translateY(0) scale(1) !important;
-  pointer-events: auto !important;
-  transition: opacity 130ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0s !important;
-}
-
-.m3-dropdown-option .opt-col {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  text-align: left;
-}
-.m3-dropdown-option .opt-col-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  gap: 8px;
-}
-.m3-dropdown-option .opt-desc {
-  font-size: 11px;
-  opacity: 0.65;
-  line-height: 1.1;
-}
-.m3-dropdown-option .opt-badge-exp {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
-  color: var(--md-sys-color-primary);
-}
-
-.m3-dropdown-option {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100% !important;
-  border-radius: 12px !important;
-  padding: 9px 12px !important;
-  box-sizing: border-box !important;
-  background: transparent;
-  border: none;
-  color: var(--md-sys-color-on-surface);
-  font-size: calc(14px * var(--font-scale, 1));
-  font-weight: 400;
-  font-family: var(--font-family);
-  text-align: left;
-  transition: background-color 140ms ease, color 140ms ease !important;
-}
-
-.m3-dropdown-option:hover {
-  border-radius: 12px !important;
-  background: color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent) !important;
-  color: var(--md-sys-color-on-surface) !important;
-}
-
-.m3-dropdown-option.selected {
-  border-radius: 12px !important;
-  background: var(--md-sys-color-primary) !important;
-  color: var(--md-sys-color-on-primary) !important;
-  font-weight: 500;
-}
-
-.m3-dropdown-option.selected::before {
-  display: none !important;
-  content: none !important;
-}
-
-.hidden { display: none !important; }
-.full-width { width: 100%; }
-
-.btn-icon-pill, .pill-btn, button[class*="pill"] {
   will-change: border-radius, transform;
   transform: translateZ(0);
 }

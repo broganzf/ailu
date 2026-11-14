@@ -18,6 +18,7 @@
 @import url('./styles/components/presets.css');
 @import url('./styles/components/equalizer.css');
 @import url('./styles/components/ui-pack.css');
+@import url('./styles/components/master-overrides.css');
 
 *, *::before, *::after {
   box-sizing: border-box;

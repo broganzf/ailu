@@ -174,6 +174,7 @@ function runGUI() {
   let isQuitting = false;
   let trayOnClose = process.platform !== 'linux';
   let isMiniWindow = false;
+  let miniWindow = null;
   let preMiniBounds = null;
 
   const windowStatePath = path.join(app.getPath('userData'), 'window-state.json');

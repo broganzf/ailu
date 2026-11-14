@@ -1,7 +1,9 @@
 const { BrowserWindow, dialog, ipcMain, app } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const url = require('url');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 const { LIBRARY_DIR } = require('../shared/platform');
 
 function registerLocalAudioIPC({ getMainWindow, THUMBNAILS_DIR }) {

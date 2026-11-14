@@ -1,10 +1,22 @@
 "use strict";
 
+const https = require('https');
+const { normalizeTrack, normalizeArtistName } = require('../utils/sanitizers');
+const { getTrackNormalizedKey, isDuplicateOrVariantTrack, isSpamOrUnofficial, parseDurationSeconds } = require('./track-utils');
+const { extractYtIdFromAny } = require('./youtube-direct.controller');
+const { scoreImportedCandidate } = require('./stream.controller');
+
 let fetch = globalThis.fetch;
 let httpGetJson = async () => null;
 let searchYtmTracks = async () => [];
 let stripYoutubeTopic = (s) => s;
 let YTM_CLIENT_VERSION = "2.20250101.00.00";
+let parseYtmDuration = parseDurationSeconds;
+let recentlyRecommendedTrackIds = new Set();
+let recentlyRecommendedKeys = new Set();
+let dzArtistIdCache = new Map();
+let boundMap = (m, max) => m;
+let vibeCache = new Map();
 
 function initVibeController(deps) {
   if (deps.fetch) fetch = deps.fetch;
@@ -12,6 +24,12 @@ function initVibeController(deps) {
   if (deps.searchYtmTracks) searchYtmTracks = deps.searchYtmTracks;
   if (deps.stripYoutubeTopic) stripYoutubeTopic = deps.stripYoutubeTopic;
   if (deps.YTM_CLIENT_VERSION) YTM_CLIENT_VERSION = deps.YTM_CLIENT_VERSION;
+  if (deps.recentlyRecommendedTrackIds) recentlyRecommendedTrackIds = deps.recentlyRecommendedTrackIds;
+  if (deps.recentlyRecommendedKeys) recentlyRecommendedKeys = deps.recentlyRecommendedKeys;
+  if (deps.dzArtistIdCache) dzArtistIdCache = deps.dzArtistIdCache;
+  if (deps.boundMap) boundMap = deps.boundMap;
+  if (deps.vibeCache) vibeCache = deps.vibeCache;
+  if (deps.parseYtmDuration) parseYtmDuration = deps.parseYtmDuration;
 }
 function buildDiscoveryQueries(profile, seeds = []) {
   const profileArtists = (profile?.topArtists || []).map(a => typeof a === 'string' ? a : a?.name).filter(Boolean);

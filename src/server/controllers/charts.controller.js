@@ -15,6 +15,10 @@ let decodeHtmlEntities = (s) => s;
 let fetchHtmlWithRedirects = async () => '';
 let hasYtLoginCookies = () => false;
 let getYtAuthHeaders = () => ({});
+let serverActiveProxy = '';
+let keepAliveHttpsAgent = null;
+let parseYtmDuration = (s) => 0;
+let YTM_CLIENT_VERSION = '1.20250101.01.00';
 
 function initChartsController(deps) {
   if (deps.DATA_DIR) DATA_DIR = deps.DATA_DIR;
@@ -27,6 +31,10 @@ function initChartsController(deps) {
   if (deps.fetchHtmlWithRedirects) fetchHtmlWithRedirects = deps.fetchHtmlWithRedirects;
   if (deps.hasYtLoginCookies) hasYtLoginCookies = deps.hasYtLoginCookies;
   if (deps.getYtAuthHeaders) getYtAuthHeaders = deps.getYtAuthHeaders;
+  if (deps.serverActiveProxy) serverActiveProxy = deps.serverActiveProxy;
+  if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
+  if (deps.parseYtmDuration) parseYtmDuration = deps.parseYtmDuration;
+  if (deps.YTM_CLIENT_VERSION) YTM_CLIENT_VERSION = deps.YTM_CLIENT_VERSION;
 }
 
 let serverTrendingCache = {};

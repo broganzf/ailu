@@ -32,8 +32,11 @@ function i18nValueBroken(key, value) {
 }
 
 let MAX_BODY_BYTES = 10 * 1024 * 1024;
+let keepAliveHttpsAgent = undefined;
+
 function initI18nController(opts = {}) {
   if (opts.MAX_BODY_BYTES) MAX_BODY_BYTES = opts.MAX_BODY_BYTES;
+  if (opts.keepAliveHttpsAgent) keepAliveHttpsAgent = opts.keepAliveHttpsAgent;
 }
 
 const DEEPL_LANG_MAP = {

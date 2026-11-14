@@ -1,11 +1,22 @@
 'use strict';
 
+const https = require('https');
+const crypto = require('crypto');
+
 let fetch = globalThis.fetch;
 let fetchHtmlWithRedirects = async () => ({ body: '' });
 let fetchItunesJson = async () => null;
 let boundMap = (m, max) => m;
 let searchYtmTracks = async () => [];
 const artistCache = new Map();
+let normalizeArtistName = (s) => (s || '').trim();
+let httpGetJson = async () => null;
+let cleanTitleForMatching = (s) => (s || '').trim().toLowerCase();
+let isTextExplicit = () => false;
+let fetchSoundCloudSearch = async () => [];
+let refreshSoundCloudClientId = async () => '';
+let parseSmartArtistAndTitle = (s) => ({ artist: '', title: s || '' });
+let normalizeSoundCloudUrl = (u) => u;
 
 function initArtistController(deps) {
   if (deps.fetch) fetch = deps.fetch;
@@ -13,6 +24,14 @@ function initArtistController(deps) {
   if (deps.fetchItunesJson) fetchItunesJson = deps.fetchItunesJson;
   if (deps.boundMap) boundMap = deps.boundMap;
   if (deps.searchYtmTracks) searchYtmTracks = deps.searchYtmTracks;
+  if (deps.normalizeArtistName) normalizeArtistName = deps.normalizeArtistName;
+  if (deps.httpGetJson) httpGetJson = deps.httpGetJson;
+  if (deps.cleanTitleForMatching) cleanTitleForMatching = deps.cleanTitleForMatching;
+  if (deps.isTextExplicit) isTextExplicit = deps.isTextExplicit;
+  if (deps.fetchSoundCloudSearch) fetchSoundCloudSearch = deps.fetchSoundCloudSearch;
+  if (deps.refreshSoundCloudClientId) refreshSoundCloudClientId = deps.refreshSoundCloudClientId;
+  if (deps.parseSmartArtistAndTitle) parseSmartArtistAndTitle = deps.parseSmartArtistAndTitle;
+  if (deps.normalizeSoundCloudUrl) normalizeSoundCloudUrl = deps.normalizeSoundCloudUrl;
 }
 
 function upgradeArtworkUrl(u) {

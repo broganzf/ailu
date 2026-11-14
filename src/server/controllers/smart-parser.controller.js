@@ -2,14 +2,20 @@
 
 const https = require('https');
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const spotifyImportController = require('./spotify-import.controller');
 
 let cleanSearchResults = (results) => results;
 let stripYoutubeTopic = (s) => s;
+let THUMBNAILS_DIR = '';
+let keepAliveHttpsAgent = null;
 
 function initSmartParser(deps) {
   if (deps.cleanSearchResults) cleanSearchResults = deps.cleanSearchResults;
   if (deps.stripYoutubeTopic) stripYoutubeTopic = deps.stripYoutubeTopic;
+  if (deps.THUMBNAILS_DIR) THUMBNAILS_DIR = deps.THUMBNAILS_DIR;
+  if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
 }
 
 const BRAND_ICON_COLORS = {

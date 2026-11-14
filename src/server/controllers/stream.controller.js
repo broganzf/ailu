@@ -4,6 +4,9 @@ let boundMap = (m, max) => m;
 
 const https = require("https");
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { isSafeMediaUrl } = require("../utils/network");
 
 let logger = console;
 let streamUrlCache = new Map();
@@ -18,6 +21,20 @@ let cacheResolvedStreamToDisk = async () => {};
 let directYoutubeSearch = async () => [];
 let hasYtLoginCookies = () => false;
 let getYtAuthHeaders = () => ({});
+let keepAliveHttpsAgent = null;
+let extractYtIdFromAny = (s) => (s || '');
+let getServerActiveProxy = () => '';
+let serverActiveProxy = '';
+let ailuFetch = typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null;
+let normalizeSoundCloudUrl = (u) => u;
+let stripYoutubeTopic = (s) => s;
+let cleanTrackId = (id) => (id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+let saveTrackSource = () => {};
+let getSavedTrackSource = () => null;
+let getMetaCacheId = () => '';
+let downloadTrackToDisk = async () => {};
+let ytmusicSearch = async () => [];
+let PORT = 38472;
 
 function initStreamController(deps) {
   if (deps.boundMap) boundMap = deps.boundMap;
@@ -34,6 +51,20 @@ function initStreamController(deps) {
   if (deps.directYoutubeSearch) directYoutubeSearch = deps.directYoutubeSearch;
   if (deps.hasYtLoginCookies) hasYtLoginCookies = deps.hasYtLoginCookies;
   if (deps.getYtAuthHeaders) getYtAuthHeaders = deps.getYtAuthHeaders;
+  if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
+  if (deps.extractYtIdFromAny) extractYtIdFromAny = deps.extractYtIdFromAny;
+  if (deps.getServerActiveProxy) getServerActiveProxy = deps.getServerActiveProxy;
+  if (deps.serverActiveProxy) serverActiveProxy = deps.serverActiveProxy;
+  if (deps.ailuFetch) ailuFetch = deps.ailuFetch;
+  if (deps.normalizeSoundCloudUrl) normalizeSoundCloudUrl = deps.normalizeSoundCloudUrl;
+  if (deps.stripYoutubeTopic) stripYoutubeTopic = deps.stripYoutubeTopic;
+  if (deps.cleanTrackId) cleanTrackId = deps.cleanTrackId;
+  if (deps.saveTrackSource) saveTrackSource = deps.saveTrackSource;
+  if (deps.getSavedTrackSource) getSavedTrackSource = deps.getSavedTrackSource;
+  if (deps.getMetaCacheId) getMetaCacheId = deps.getMetaCacheId;
+  if (deps.downloadTrackToDisk) downloadTrackToDisk = deps.downloadTrackToDisk;
+  if (deps.ytmusicSearch) ytmusicSearch = deps.ytmusicSearch;
+  if (deps.PORT) PORT = deps.PORT;
 }
 function isStreamCacheExpired(cached) {
   if (!cached || !cached.timestamp) return true;
@@ -228,7 +259,8 @@ async function fetchDirectYoutubeStreamServer(videoId, quality = 'medium') {
       'X-Goog-Api-Format-Version': '2'
     }, c.extraHeaders || (visitorData ? { 'X-Goog-Visitor-Id': visitorData } : {}));
 
-    if (serverActiveProxy) {
+    const proxy = (typeof getServerActiveProxy === 'function' ? getServerActiveProxy() : serverActiveProxy);
+    if (proxy) {
       const targetUrl = 'https://' + (c.host || 'www.youtube.com') + '/youtubei/v1/player?prettyPrint=false';
       const fetchOpts = {
         method: 'POST',
@@ -515,10 +547,6 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   }
 
   const meta = { title, artist, duration, thumbnail };
-
-  if (!fs.existsSync(METADATA_PATH)) {
-    trackMetadataIndex = {};
-  }
 
   let cachedFile = (!bust && cleanId) ? await findCachedFile(cleanId) : null;
   if (!bust && !cachedFile && (title || artist)) {

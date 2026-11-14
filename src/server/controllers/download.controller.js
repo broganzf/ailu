@@ -2,8 +2,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const url = require('url');
 const { spawn } = require('child_process');
 const { isSafeMediaUrl } = require('../utils/network');
+const { upgradeArtworkUrl } = require('./artist.controller');
+const { cleanTrackId, downloadInFlight } = require('./storage-cache.controller');
 
 let logger = console;
 let defaultDownloadDir = () => '';

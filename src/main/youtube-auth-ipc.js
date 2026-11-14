@@ -1,14 +1,16 @@
-const { BrowserWindow, Menu, session, ipcMain, nativeImage, shell, app } = require('electron');
+const { BrowserWindow, Menu, session, ipcMain, nativeImage, shell, app, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
 const crypto = require('crypto');
+const { cookieJarHasYtLogin } = require('../shared/platform');
 const {
-  generateCodeVerifier,
-  generateCodeChallenge,
-  buildAuthUrl,
-  exchangeCodeForTokens,
-  refreshAccessToken,
-  fetchGoogleAccountInfo
+  createCodeVerifier,
+  createCodeChallenge,
+  createOAuthState,
+  createAuthorizationUrl,
+  exchangeAuthorizationCode,
+  refreshAccessToken
 } = require('./google-oauth');
 const { fetchYouTubeLibrary } = require('./youtube-data');
 
@@ -17,6 +19,7 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
       const YT_LOGOUT_FLAG = path.join(DATA_DIR, '.yt-logged-out');
       const YT_PROFILE_FILE = path.join(DATA_DIR, 'yt_profile.json');
       let youtubeCookieImportPromise = null;
+      let youtubePlaybackWindow = null;
 
       function readCachedYoutubeProfile() {
         try {
@@ -264,7 +267,7 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
             height: 680,
             title: 'Sign in to YouTube Music',
             autoHideMenuBar: true,
-            parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+            parent: (typeof getMainWindow === 'function' && getMainWindow() && !getMainWindow().isDestroyed()) ? getMainWindow() : undefined,
             webPreferences: {
               session: googleSession,
               nodeIntegration: false,

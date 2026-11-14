@@ -10,6 +10,7 @@ let evictStreamCache = () => {};
 let getYtAuthHeaders = () => ({});
 let boundMap = (m, max) => m;
 let YT_COOKIES_FILE = '';
+let ytContentLengthByUrl = new Map();
 
 function initAudioProxyController(deps) {
   if (deps.logger) logger = deps.logger;
@@ -18,6 +19,7 @@ function initAudioProxyController(deps) {
   if (deps.getYtAuthHeaders) getYtAuthHeaders = deps.getYtAuthHeaders;
   if (deps.boundMap) boundMap = deps.boundMap;
   if (deps.YT_COOKIES_FILE) YT_COOKIES_FILE = deps.YT_COOKIES_FILE;
+  if (deps.ytContentLengthByUrl) ytContentLengthByUrl = deps.ytContentLengthByUrl;
 }
 
 const GV_UA = {

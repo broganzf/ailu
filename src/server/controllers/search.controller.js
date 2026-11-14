@@ -1,5 +1,7 @@
 "use strict";
 
+const https = require('https');
+
 let logger = console;
 let fetch = globalThis.fetch;
 let YTM_CLIENT_VERSION = "2.20250101.00.00";
@@ -14,6 +16,8 @@ let httpGetJson = async () => null;
 let stripYoutubeTopic = (s) => s;
 let findCachedFile = async () => null;
 let prefetchTrack = async () => {};
+let keepAliveHttpsAgent = null;
+let ytArtistCache = new Map();
 
 function initSearchController(deps) {
   if (deps.logger) logger = deps.logger;
@@ -30,6 +34,8 @@ function initSearchController(deps) {
   if (deps.stripYoutubeTopic) stripYoutubeTopic = deps.stripYoutubeTopic;
   if (deps.findCachedFile) findCachedFile = deps.findCachedFile;
   if (deps.prefetchTrack) prefetchTrack = deps.prefetchTrack;
+  if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
+  if (deps.ytArtistCache) ytArtistCache = deps.ytArtistCache;
 }
 const YTM_SONGS_PARAMS = 'EgWKAQIIAWoMEA4QChADEAQQCRAF';
 let ytmFailUntil = 0;

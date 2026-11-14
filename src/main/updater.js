@@ -232,6 +232,7 @@ function initUpdater(getWindow) {
   const fallbackFetchGitHub = checkViaGithubApi;
 
   let autoUpdater = null;
+  let isDownloaded = false;
   const hasUpdaterSupport = !isDev || fs.existsSync(devConfigFile);
   if (hasUpdaterSupport && canInstall) {
     try {
@@ -241,8 +242,6 @@ function initUpdater(getWindow) {
       if (isDev) autoUpdater.forceDevUpdateConfig = true;
       autoUpdater.autoDownload = false;
       autoUpdater.autoInstallOnAppQuit = false;
-
-      let isDownloaded = false;
 
       autoUpdater.on('update-available', async (info) => {
         current = info;

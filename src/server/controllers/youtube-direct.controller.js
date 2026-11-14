@@ -1,5 +1,9 @@
 "use strict";
 
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const http = require('http');
 const https = require('https');
 const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
@@ -17,6 +21,14 @@ let YT_EXTRACTOR_ARGS = '';
 let YT_COOKIES_FILE = '';
 let hasYtLoginCookies = () => false;
 let bgYtDlp = (fn) => fn();
+let DATA_DIR = '';
+let logger = console;
+let clearBinaryCache = () => {};
+let resolveBinary = (bin) => bin;
+let ytDlpCommand = (args) => ({ bin: 'yt-dlp', args });
+let searchCache = new Map();
+let normalizeSoundCloudUrl = (u) => u;
+let isLyricsExplicit = () => false;
 
 function initYoutubeDirectController(deps) {
   if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
@@ -31,6 +43,14 @@ function initYoutubeDirectController(deps) {
   if (deps.YT_COOKIES_FILE) YT_COOKIES_FILE = deps.YT_COOKIES_FILE;
   if (deps.hasYtLoginCookies) hasYtLoginCookies = deps.hasYtLoginCookies;
   if (deps.bgYtDlp) bgYtDlp = deps.bgYtDlp;
+  if (deps.DATA_DIR) DATA_DIR = deps.DATA_DIR;
+  if (deps.logger) logger = deps.logger;
+  if (deps.clearBinaryCache) clearBinaryCache = deps.clearBinaryCache;
+  if (deps.resolveBinary) resolveBinary = deps.resolveBinary;
+  if (deps.ytDlpCommand) ytDlpCommand = deps.ytDlpCommand;
+  if (deps.searchCache) searchCache = deps.searchCache;
+  if (deps.normalizeSoundCloudUrl) normalizeSoundCloudUrl = deps.normalizeSoundCloudUrl;
+  if (deps.isLyricsExplicit) isLyricsExplicit = deps.isLyricsExplicit;
 }
 
 function extractYtIdFromAny(urlOrId) {
@@ -101,23 +121,6 @@ async function searchSoundcloud(query, limit = 14) {
   searchCache.set(cacheKey, searchPromise);
   return searchPromise;
 }
-
-// Vibe track recommendation services extracted to controllers/vibe.controller.js
-const vibeController = require("./vibe.controller");
-const {
-  buildDiscoveryQueries,
-  scoreDiscoveryCandidate,
-  dzArtistId,
-  dzRelatedTracks,
-  dzRadioTracks,
-  ytmNextRequest,
-  ytMixTracks,
-  gatherCandidates,
-  rankCandidates,
-  resolveCandidate,
-  pickWeightedSeeds,
-  recommendVibeTracks
-} = vibeController;
 
 async function httpGetJson(url, timeoutMs = 6000, extraHeaders = {}) {
   return new Promise((resolve) => {
@@ -293,8 +296,9 @@ function executeYtDlp(args, timeoutMs = 15000, opts = {}) {
     }
     const hasProxy = finalArgs.some(a => typeof a === 'string' && (a === '--proxy' || a.startsWith('--proxy=')));
     if (!hasProxy) {
-      if (serverActiveProxy && typeof serverActiveProxy === 'string' && serverActiveProxy.trim()) {
-        finalArgs.unshift('--proxy', serverActiveProxy.trim());
+      const activeProxy = typeof getServerActiveProxy === 'function' ? getServerActiveProxy() : '';
+      if (activeProxy && typeof activeProxy === 'string' && activeProxy.trim()) {
+        finalArgs.unshift('--proxy', activeProxy.trim());
       } else {
         delete cleanEnv.HTTP_PROXY;
         delete cleanEnv.HTTPS_PROXY;

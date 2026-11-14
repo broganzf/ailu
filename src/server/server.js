@@ -201,7 +201,8 @@ const {
 storageCacheController.initStorageCacheController({
   DATA_DIR,
   CACHE_DIR,
-  METADATA_PATH
+  METADATA_PATH,
+  LIBRARY_DIR
 });
 
 const trackUtils = require('./controllers/track-utils');
@@ -260,7 +261,14 @@ youtubeDirectController.initYoutubeDirectController({
   YT_EXTRACTOR_ARGS,
   YT_COOKIES_FILE,
   hasYtLoginCookies,
-  bgYtDlp
+  bgYtDlp,
+  DATA_DIR,
+  logger,
+  clearBinaryCache,
+  resolveBinary,
+  ytDlpCommand,
+  searchCache,
+  normalizeSoundCloudUrl
 });
 
 // Vibe track recommendation services extracted to controllers/vibe.controller.js
@@ -305,7 +313,22 @@ mediaCacheController.initMediaCacheController({
   prefetchingSet,
   downloadInFlight,
   YT_EXTRACTOR_ARGS,
-  YT_PLAYER_CLIENTS
+  YT_PLAYER_CLIENTS,
+  getMetaCacheId,
+  googleVideoUserAgent: (parsed) => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  ytDlpCommand,
+  logger,
+  bgYtDlp,
+  DOWNLOAD_TIMEOUT_MS,
+  normalizeSoundCloudUrl,
+  streamUrlCache,
+  streamInfoInflight,
+  fetchDirectSoundCloudStreamServer,
+  extractYtIdFromAny,
+  fetchDirectYoutubeStreamServer,
+  ACTIVE_PORT: PORT,
+  PORT,
+  cacheSet
 });
 // Search services extracted to controllers/search.controller.js
 const searchController = require("./controllers/search.controller");
@@ -455,7 +478,9 @@ const {
 
 smartParserController.initSmartParser({
   cleanSearchResults,
-  stripYoutubeTopic
+  stripYoutubeTopic,
+  THUMBNAILS_DIR,
+  keepAliveHttpsAgent
 });
 const playlistController = require("./controllers/playlist.controller");
 const { fetchYoutubePlaylistDirect, handlePlaylistImport } = playlistController;
@@ -537,7 +562,8 @@ const {
 } = i18nController;
 
 i18nController.initI18nController({
-  MAX_BODY_BYTES
+  MAX_BODY_BYTES,
+  keepAliveHttpsAgent
 });
 
 const discoveryController = require('./controllers/discovery.controller');
@@ -618,7 +644,11 @@ chartsController.initChartsController({
   decodeHtmlEntities,
   fetchHtmlWithRedirects,
   hasYtLoginCookies,
-  getYtAuthHeaders
+  getYtAuthHeaders,
+  serverActiveProxy,
+  keepAliveHttpsAgent,
+  parseYtmDuration,
+  YTM_CLIENT_VERSION
 });
 
 const appleController = require('./controllers/apple.controller');
@@ -655,21 +685,35 @@ audioProxyController.initAudioProxyController({
   evictStreamCache,
   getYtAuthHeaders,
   boundMap,
-  YT_COOKIES_FILE
+  YT_COOKIES_FILE,
+  ytContentLengthByUrl
 });
 artistController.initArtistController({
   fetch,
   fetchHtmlWithRedirects,
   fetchItunesJson,
   boundMap,
-  searchYtmTracks
+  searchYtmTracks,
+  normalizeArtistName,
+  httpGetJson,
+  cleanTitleForMatching,
+  isTextExplicit,
+  fetchSoundCloudSearch,
+  refreshSoundCloudClientId,
+  parseSmartArtistAndTitle,
+  normalizeSoundCloudUrl
 });
 vibeController.initVibeController({
   fetch,
   httpGetJson,
   searchYtmTracks,
   stripYoutubeTopic,
-  YTM_CLIENT_VERSION
+  YTM_CLIENT_VERSION,
+  recentlyRecommendedTrackIds,
+  recentlyRecommendedKeys,
+  boundMap,
+  vibeCache,
+  parseYtmDuration
 });
 searchController.initSearchController({
   logger,
@@ -685,12 +729,15 @@ searchController.initSearchController({
   httpGetJson,
   stripYoutubeTopic,
   findCachedFile,
-  prefetchTrack
+  prefetchTrack,
+  keepAliveHttpsAgent,
+  ytArtistCache
 });
 localMediaController.initLocalMediaController({
   cleanTrackId,
   findCachedFile,
   getTrackMetadataIndex: () => trackMetadataIndex,
+  getLibraryIndex: () => libraryIndex,
   streamFileToResponse,
   getDownloadsDir,
   AUDIO_EXTENSIONS,
@@ -711,7 +758,21 @@ streamController.initStreamController({
   cacheResolvedStreamToDisk,
   directYoutubeSearch,
   hasYtLoginCookies,
-  getYtAuthHeaders
+  getYtAuthHeaders,
+  keepAliveHttpsAgent,
+  extractYtIdFromAny,
+  getServerActiveProxy: () => serverActiveProxy,
+  ailuFetch,
+  normalizeSoundCloudUrl,
+  stripYoutubeTopic,
+  cleanTrackId,
+  saveTrackSource,
+  getSavedTrackSource,
+  getMetaCacheId,
+  downloadTrackToDisk,
+  isSafeMediaUrl,
+  ytmusicSearch,
+  PORT
 });
 appleController.initAppleController({
   fetchItunesJson,

@@ -12,11 +12,15 @@ let getDownloadsDir = () => "";
 let AUDIO_EXTENSIONS = new Set();
 let CACHE_DIR = "";
 let LIBRARY_DIR = "";
+let libraryIndex = {};
+let getLibraryIndex = () => libraryIndex;
 
 function initLocalMediaController(deps) {
   if (deps.cleanTrackId) cleanTrackId = deps.cleanTrackId;
   if (deps.findCachedFile) findCachedFile = deps.findCachedFile;
   if (deps.getTrackMetadataIndex) getTrackMetadataIndex = deps.getTrackMetadataIndex;
+  if (deps.getLibraryIndex) getLibraryIndex = deps.getLibraryIndex;
+  if (deps.libraryIndex) libraryIndex = deps.libraryIndex;
   if (deps.streamFileToResponse) streamFileToResponse = deps.streamFileToResponse;
   if (deps.getDownloadsDir) getDownloadsDir = deps.getDownloadsDir;
   if (deps.AUDIO_EXTENSIONS) AUDIO_EXTENSIONS = deps.AUDIO_EXTENSIONS;
@@ -105,7 +109,8 @@ const LIBRARY_MIME_TYPES = {
 };
 
 async function handleLibraryFile(req, res, trackId) {
-  const item = libraryIndex[trackId];
+  const lib = typeof getLibraryIndex === 'function' ? getLibraryIndex() : libraryIndex;
+  const item = lib && lib[trackId];
   if (!item || !item.file) {
     res.writeHead(404);
     return res.end('File not found in library');

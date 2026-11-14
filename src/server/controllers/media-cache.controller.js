@@ -18,6 +18,21 @@ let prefetchingSet = new Set();
 let downloadInFlight = new Map();
 let YT_EXTRACTOR_ARGS = '';
 let YT_PLAYER_CLIENTS = ['default', 'android_vr'];
+let getMetaCacheId = () => '';
+let googleVideoUserAgent = () => 'Mozilla/5.0';
+let ytDlpCommand = (args) => ({ bin: 'yt-dlp', args });
+let logger = console;
+let bgYtDlp = (fn) => fn();
+let DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+let normalizeSoundCloudUrl = (u) => u;
+let streamUrlCache = new Map();
+let streamInfoInflight = new Map();
+let fetchDirectSoundCloudStreamServer = async () => null;
+let extractYtIdFromAny = (s) => (s || '');
+let fetchDirectYoutubeStreamServer = async () => null;
+let ACTIVE_PORT = 38472;
+let PORT = 38472;
+let cacheSet = (map, k, v) => map.set(k, v);
 
 function initMediaCacheController(deps) {
   if (deps.THUMBNAILS_DIR) THUMBNAILS_DIR = deps.THUMBNAILS_DIR;
@@ -33,6 +48,21 @@ function initMediaCacheController(deps) {
   if (deps.downloadInFlight) downloadInFlight = deps.downloadInFlight;
   if (deps.YT_EXTRACTOR_ARGS) YT_EXTRACTOR_ARGS = deps.YT_EXTRACTOR_ARGS;
   if (deps.YT_PLAYER_CLIENTS) YT_PLAYER_CLIENTS = deps.YT_PLAYER_CLIENTS;
+  if (deps.getMetaCacheId) getMetaCacheId = deps.getMetaCacheId;
+  if (deps.googleVideoUserAgent) googleVideoUserAgent = deps.googleVideoUserAgent;
+  if (deps.ytDlpCommand) ytDlpCommand = deps.ytDlpCommand;
+  if (deps.logger) logger = deps.logger;
+  if (deps.bgYtDlp) bgYtDlp = deps.bgYtDlp;
+  if (deps.DOWNLOAD_TIMEOUT_MS) DOWNLOAD_TIMEOUT_MS = deps.DOWNLOAD_TIMEOUT_MS;
+  if (deps.normalizeSoundCloudUrl) normalizeSoundCloudUrl = deps.normalizeSoundCloudUrl;
+  if (deps.streamUrlCache) streamUrlCache = deps.streamUrlCache;
+  if (deps.streamInfoInflight) streamInfoInflight = deps.streamInfoInflight;
+  if (deps.fetchDirectSoundCloudStreamServer) fetchDirectSoundCloudStreamServer = deps.fetchDirectSoundCloudStreamServer;
+  if (deps.extractYtIdFromAny) extractYtIdFromAny = deps.extractYtIdFromAny;
+  if (deps.fetchDirectYoutubeStreamServer) fetchDirectYoutubeStreamServer = deps.fetchDirectYoutubeStreamServer;
+  if (deps.ACTIVE_PORT) ACTIVE_PORT = deps.ACTIVE_PORT;
+  if (deps.PORT) PORT = deps.PORT;
+  if (deps.cacheSet) cacheSet = deps.cacheSet;
 }
 
 async function lookupCoverArt(artist, title) {

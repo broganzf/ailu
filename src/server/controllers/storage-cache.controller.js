@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { streamUrlCache } = require('./stream.controller');
 const { artistCache } = require('./artist.controller');
 
@@ -9,13 +10,32 @@ let DATA_DIR = '';
 let CACHE_DIR = path.join(process.env.AILU_DATA_DIR || path.join(process.env.HOME || process.env.USERPROFILE || '', '.ailu'), 'cache');
 let METADATA_PATH = '';
 let LIBRARY_INDEX_PATH = '';
+let LIBRARY_DIR = '';
 let getTrackNormalizedKey = (artist, title) => `${artist}::${title}`;
+
+function boundMap(map, maxSize = 35) {
+  if (!map) return;
+  if (map instanceof Map) {
+    while (map.size > maxSize) {
+      const firstKey = map.keys().next().value;
+      map.delete(firstKey);
+    }
+  } else if (typeof map === 'object') {
+    const keys = Object.keys(map);
+    if (keys.length > maxSize) {
+      for (let i = 0; i < keys.length - maxSize; i++) {
+        delete map[keys[i]];
+      }
+    }
+  }
+}
 
 function initStorageCacheController(deps) {
   if (deps.DATA_DIR) DATA_DIR = deps.DATA_DIR;
   if (deps.CACHE_DIR) CACHE_DIR = deps.CACHE_DIR;
   if (deps.METADATA_PATH) METADATA_PATH = deps.METADATA_PATH;
   if (deps.LIBRARY_INDEX_PATH) LIBRARY_INDEX_PATH = deps.LIBRARY_INDEX_PATH;
+  if (deps.LIBRARY_DIR) LIBRARY_DIR = deps.LIBRARY_DIR;
   if (deps.getTrackNormalizedKey) getTrackNormalizedKey = deps.getTrackNormalizedKey;
 }
 
@@ -276,6 +296,7 @@ pruneDiskCache();
 
 
 module.exports = {
+  boundMap,
   initStorageCacheController,
   getTrackMetadataIndex: () => trackMetadataIndex,
   getLibraryIndex: () => libraryIndex,

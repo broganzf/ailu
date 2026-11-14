@@ -236,6 +236,12 @@ async function createWindow() {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       mainWindow.show();
     });
+    // Fallback show in case Wayland delays or skips ready-to-show
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+        mainWindow.show();
+      }
+    }, 600);
 
     let _trimDebounceTimer = null;
     const scheduleWindowTrim = (delayMs = 1500) => {

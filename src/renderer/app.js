@@ -118,6 +118,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   var swiftRot = 0, swiftBars = null;
   var activeStreamRecovery = null;
   var state = { vibeTracks: [], _autoplayAnchorSeeds: [], _autoplayPool: [], isLoadingLyrics: false, lyricsLoaded: false };
+  window.state = state;
+  window.__ailuState = state;
   var myWaveCurrentTracks = [];
   var maybeShowYtAuthSheet = async function() {};
   window.maybeShowYtAuthSheet = maybeShowYtAuthSheet;

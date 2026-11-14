@@ -10,6 +10,7 @@
 @import url('./styles/components/lyrics-view.css');
 @import url('./styles/components/playlist-view.css');
 @import url('./styles/components/my-wave.css');
+@import url('./styles/components/pack2.css');
 
 *, *::before, *::after {
   box-sizing: border-box;

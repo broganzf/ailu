@@ -1847,43 +1847,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.LiquidMotion = LiquidMotion;
 
 
-  function injectM3Shapes() {
-    const defs = document.getElementById('m3-dynamic-defs');
-    if (!defs) return;
-
-    const formulas = {
-      'm3-cookie-4': (a) => 40 + 6 * Math.cos(4 * a),
-      'm3-cookie-8': (a) => 42 + 4 * Math.cos(8 * a),
-      'm3-diamond-puffy': (a) => 36 + 10 * Math.cos(4 * a),
-      'm3-flower': (a) => 28 + 18 * Math.abs(Math.cos(4 * a)),
-      'm3-poly-6': (a) => {
-        let t = a % (2 * Math.PI / 6);
-        if (t < 0) t += 2 * Math.PI / 6;
-        return 36 / Math.cos(t - Math.PI / 6);
-      },
-      'm3-leaf-4': (a) => 40 + 6 * Math.cos(4 * a)
-    };
-
-    let html = '';
-    for (const [id, formula] of Object.entries(formulas)) {
-      let path = '';
-      const res = 120;
-      for (let i = 0; i <= res; i++) {
-        const angle = (i / res) * 2 * Math.PI;
-        const r = formula(angle);
-        const x = 0.5 + (r * Math.cos(angle)) / 100;
-        const y = 0.5 + (r * Math.sin(angle)) / 100;
-        path += `${i === 0 ? 'M' : 'L'} ${x.toFixed(4)},${y.toFixed(4)} `;
-      }
-      path += 'Z';
-      html += `<clipPath id="${id}" clipPathUnits="objectBoundingBox"><path d="${path}" /></clipPath>`;
-    }
-    if (!defs.querySelector('#m3-hero-shape')) {
-      html += '<clipPath id="m3-hero-shape" clipPathUnits="objectBoundingBox"><path id="m3-hero-shape-path" d=""/></clipPath>';
-    }
-    defs.insertAdjacentHTML('beforeend', html);
-  }
-  injectM3Shapes();
+    // injectM3Shapes extracted to shapes.js
 
   const i18nSessionMap = new Map();
 
@@ -7213,20 +7177,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       stopCrossfadeTail();
     }
   }
-
-  function cleanTrackId(id) {
-    return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
-  }
-  window.cleanTrackId = cleanTrackId;
-  window.CleanTrackId = cleanTrackId;
-
-  function closeSbInlinePresets() {
-    const sheet = document.getElementById('sb-inline-presets-sheet');
-    if (sheet) sheet.classList.remove('open');
-    const btn = document.getElementById('btn-sb-presets');
-    if (btn) btn.classList.remove('active');
-  }
-  window.closeSbInlinePresets = closeSbInlinePresets;
 
   function saveLastPlaybackState() {
     if (!state.currentTrack) return;

@@ -114,6 +114,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     await __runRenderer();
   } catch (err) {
     console.error('Renderer initialization error:', err);
+  } finally {
+    dismissBootSkeleton();
   }
 
   // Preserved for smoke test verification
@@ -172,6 +174,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function handleSpotifyImportAction() {}
 
 });
+
 
 document.addEventListener('DOMContentLoaded', () => {
   if (typeof deduplicateSidebarNavIcons === 'function') deduplicateSidebarNavIcons();

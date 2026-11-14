@@ -3670,239 +3670,7 @@ async function fetchYandexRussiaChart() {
   return dedupeTrendingTracks(tracks);
 }
 
-async function handleTopChart(req, res) {
-  const parsedUrl = url.parse(req.url, true);
-  const country = String(parsedUrl.query.country || 'ua').toLowerCase().replace(/[^a-z]/g, '') || 'ua';
-  const cached = serverCountryChartCache.get(country);
-  if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0 && Date.now() - cached.ts < 30 * 60 * 1000) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, country, tracks: cached.tracks }));
-  }
-
-  const loadJob = async () => {
-    let tracks = [];
-    if (country === 'ru') {
-      tracks = await fetchYandexRussiaChart().catch(() => []);
-    } else if (country === 'global') {
-      tracks = await fetchYtmCountryChart('global').catch(() => []);
-      if (!tracks || tracks.length < 8) {
-        const dzTracks = await fetchDeezerChart(40).catch(() => []);
-        if (dzTracks && dzTracks.length > 0) tracks = dedupeTrendingTracks([...(tracks || []), ...dzTracks]);
-      }
-    } else {
-      const [ytmTracks, itTracks] = await Promise.all([
-        fetchYtmCountryChart(country).catch(() => []),
-        fetchItunesTopSongs(40, country).catch(() => [])
-      ]);
-      tracks = (ytmTracks && ytmTracks.length >= 8)
-        ? ytmTracks
-        : dedupeTrendingTracks([...(ytmTracks || []), ...(itTracks || [])]);
-      if (!tracks || tracks.length < 6) {
-        const lfmTracks = await fetchLastFmCountryChart(country).catch(() => []);
-        if (lfmTracks && lfmTracks.length > 0) {
-          tracks = dedupeTrendingTracks([...(tracks || []), ...lfmTracks]);
-        }
-      }
-    }
-    return tracks || [];
-  };
-
-  let tracks = await Promise.race([
-    loadJob(),
-    new Promise((resolve) => setTimeout(() => resolve([]), 9500))
-  ]);
-
-  if ((!tracks || tracks.length === 0) && country === 'global') {
-    tracks = await fetchDeezerChart(40).catch(() => []);
-  }
-
-  tracks = (tracks || []).slice(0, 50);
-  tracks.forEach((track, idx) => {
-    if (!track.listenersText) {
-      const listeners = getDeterministicListeners(track, idx, tracks.length);
-      track.listeners = listeners;
-      track.listenersText = formatListeners(listeners);
-    }
-    if (!track.cover && track.thumbnail) track.cover = track.thumbnail;
-    if (!track.thumbnail && track.cover) track.thumbnail = track.cover;
-    if (!track.platform) track.platform = 'ytmusic';
-  });
-
-  if (tracks.length > 0) {
-    serverCountryChartCache.set(country, { ts: Date.now(), tracks });
-    boundMap(serverCountryChartCache, 25);
-  }
-
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ success: true, country, tracks }));
-}
-
-async function handleTrending(req, res) {
-  const parsedUrl = url.parse(req.url, true);
-  const region = String(parsedUrl.query.region || 'us').toLowerCase().replace(/[^a-z]/g, '') || 'us';
-  const artistsParam = String(parsedUrl.query.artists || '').trim();
-  const cacheKey = region + (artistsParam ? ':' + artistsParam.slice(0, 40) : '');
-
-  const cached = serverTrendingCache[cacheKey];
-  if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0 && Date.now() - cached.ts < 30 * 60 * 1000) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, tracks: cached.tracks }));
-    return;
-  }
-
-  const CIS_SCENE_ARTISTS = ['Платина', 'Toxi$', 'Kai Angel', '9mice', 'FRIENDLY THUG 52 NGG', 'ALBLAK 52', 'kizaru', 'OG Buda', 'MAYOT', 'тёмный принц', 'd2s1', 'madk1d', 'Урал Гайсин', 'BUSHIDO ZHO', 'Heronwater', 'LOVV66', 'SODA LUV', ' SALUKI', 'Скриптонит', 'Три дня дождя', 'Пошлая Молли', 'Автостопом по фазе сна', 'shadowraze', 'zxcursed', 'uglystephan', 'Scally Milano', 'OBLADAET', 'Markul'];
-  const GLOBAL_SCENE_ARTISTS = ['Playboi Carti', 'Ken Carson', 'Destroy Lonely', 'Yeat', 'Travis Scott', 'Don Toliver', 'Future', 'Metro Boomin', 'Central Cee', 'Kendrick Lamar', 'The Weeknd', 'Billie Eilish'];
-
-  const isCis = (region === 'ru' || region === 'ua' || region === 'kz');
-  const sceneList = isCis ? CIS_SCENE_ARTISTS : GLOBAL_SCENE_ARTISTS;
-
-  const userArtists = artistsParam
-    ? artistsParam.split(/[,;|]/).map(a => a.trim()).filter(Boolean)
-    : [];
-
-  const seedArtists = [];
-  const seenArtistNames = new Set();
-
-  for (const art of userArtists) {
-    if (seedArtists.length >= 3) break;
-    const norm = art.toLowerCase();
-    if (!seenArtistNames.has(norm)) {
-      seenArtistNames.add(norm);
-      seedArtists.push(art);
-    }
-  }
-
-  const shuffledScene = [...sceneList].sort(() => Math.random() - 0.5);
-  for (const rawArt of shuffledScene) {
-    if (seedArtists.length >= 8) break;
-    const art = rawArt.trim();
-    const norm = art.toLowerCase();
-    if (!seenArtistNames.has(norm)) {
-      seenArtistNames.add(norm);
-      seedArtists.push(art);
-    }
-  }
-
-  const fetchPromises = seedArtists.map(async (art) => {
-    const dzUrl = `https://api.deezer.com/search?q=artist:"${encodeURIComponent(art)}"&limit=4`;
-    const dzPromise = httpGetJson(dzUrl, 4000)
-      .then(async (res) => {
-        if (!res?.data?.length) {
-          return httpGetJson(`https://api.deezer.com/search?q=${encodeURIComponent(art)}&limit=4`, 4000).catch(() => null);
-        }
-        return res;
-      })
-      .catch(() => null);
-
-    const ytmPromise = ytmusicSearch(art, 4).catch(() => []);
-
-    const [dzRes, ytmRes] = await Promise.all([dzPromise, ytmPromise]);
-
-    const dzTracks = (dzRes && Array.isArray(dzRes.data) ? dzRes.data : []).map(item => {
-      const cover = item.album?.cover_xl || item.album?.cover_big || item.album?.cover_medium || '';
-      return {
-        id: item.id ? `dz-${item.id}` : '',
-        title: item.title || 'Untitled',
-        artist: item.artist?.name || art,
-        thumbnail: cover,
-        cover: cover,
-        duration: Number(item.duration) || 0,
-        platform: 'ytmusic',
-        url: '',
-        rank: item.rank
-      };
-    }).filter(t => t.title && (t.id || t.artist));
-
-    const ytmTracks = (Array.isArray(ytmRes) ? ytmRes : []).map(item => ({
-      id: item.id || '',
-      title: item.title || 'Untitled',
-      artist: item.artist || art,
-      thumbnail: item.thumbnail || '',
-      cover: item.thumbnail || '',
-      duration: Number(item.duration) || 0,
-      platform: 'ytmusic',
-      url: item.url || (item.id ? `https://www.youtube.com/watch?v=${item.id}` : '')
-    })).filter(t => t.title && (t.id || t.artist));
-
-    return { dzTracks, ytmTracks };
-  });
-
-  const artistResults = await Promise.all(fetchPromises);
-
-  const rawPool = [];
-  for (let i = 0; i < 4; i++) {
-    for (const res of artistResults) {
-      if (res.dzTracks[i]) rawPool.push(res.dzTracks[i]);
-      if (res.ytmTracks[i]) rawPool.push(res.ytmTracks[i]);
-    }
-  }
-
-  const BAD_PATTERN = /шаман|shaman|газманов|любе|гимн|святая|патриот|матушка/i;
-  const seenKeys = new Set();
-  const artistCounts = new Map();
-  const filtered = [];
-
-  for (const track of rawPool) {
-    if (!track || !track.title || track.title === 'Untitled' || track.title === 'untitled') continue;
-    if (BAD_PATTERN.test(track.title) || BAD_PATTERN.test(track.artist)) continue;
-
-    const normArtist = String(track.artist || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-    const normTitle = String(track.title || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-    const key = `${normArtist}::${normTitle}`;
-
-    if (seenKeys.has(key)) continue;
-
-    const count = artistCounts.get(normArtist) || 0;
-    if (count >= 2) continue;
-
-    seenKeys.add(key);
-    artistCounts.set(normArtist, count + 1);
-    filtered.push(track);
-  }
-
-                                             
-  for (let i = filtered.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
-  }
-
-  let tracks = filtered.slice(0, 35);
-
-  if (!tracks || tracks.length === 0) {
-    try {
-      const fallbackArtist = isCis ? 'Платина' : 'Playboi Carti';
-      const ytmSongs = await ytmusicSearch(fallbackArtist, 16);
-      const entries = Array.isArray(ytmSongs) ? ytmSongs : [];
-      tracks = entries.map(item => ({
-        id: item.id || '',
-        title: item.title || 'Untitled',
-        artist: item.artist || 'Unknown artist',
-        thumbnail: item.thumbnail || '',
-        cover: item.thumbnail || '',
-        duration: Number(item.duration) || 0,
-        platform: 'ytmusic',
-        url: item.url || (item.id ? `https://www.youtube.com/watch?v=${item.id}` : '')
-      })).filter(t => t.title && (t.id || t.artist));
-    } catch (_) { tracks = []; }
-  }
-
-  tracks.forEach((track, idx) => {
-    const listeners = getDeterministicListeners(track, idx, tracks.length);
-    track.listeners = listeners;
-    track.listenersText = formatListeners(listeners);
-    if (!track.cover && track.thumbnail) track.cover = track.thumbnail;
-    if (!track.thumbnail && track.cover) track.thumbnail = track.cover;
-    if (!track.platform) track.platform = 'ytmusic';
-  });
-
-  if (tracks && tracks.length > 0) {
-    serverTrendingCache[cacheKey] = { ts: Date.now(), tracks };
-    boundMap(serverTrendingCache, 35);
-  }
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ success: true, tracks: tracks || [] }));
-}
-
+// handleTopChart and handleTrending extracted to controllers/discovery.controller.js
 function scoreImportedCandidate(targetTitle, targetArtist, targetDur, cand) {
   if (!cand || !cand.title) return -999;
   const norm = (s) => String(s || '').toLowerCase()
@@ -8625,106 +8393,7 @@ function fetchItunesJson(url) {
 }
 
 // Album and playlist search / tracks handlers extracted to controllers/metadata.controller.js
-async function handleHotPicks(req, res, parsedUrl) {
-  const limit = Math.max(1, Math.min(25, parseInt(parsedUrl.query.limit || '12', 10) || 12));
-
-  if (hotPicksCache.promise) {
-    const outcome = await hotPicksCache.promise;
-    res.writeHead(outcome.status, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(outcome.body.success ? {
-      success: true,
-      title: outcome.body.title,
-      tracks: outcome.body.tracks.slice(0, limit)
-    } : outcome.body));
-  }
-
-  if (hotPicksCache.data && Date.now() < hotPicksCache.expires) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({
-      success: true,
-      title: hotPicksCache.data.title,
-      tracks: hotPicksCache.data.tracks.slice(0, limit)
-    }));
-  }
-
-  let resolveLookup;
-  const lookupPromise = new Promise(resolve => { resolveLookup = resolve; });
-  hotPicksCache = { data: null, expires: 0, promise: lookupPromise };
-  let outcome = null;
-  const sendResponse = (status, body) => {
-    outcome = { status, body };
-    resolveLookup(outcome);
-    res.writeHead(status, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(body));
-  };
-
-  try {
-    const data = await fetchItunesJson('https://api.deezer.com/chart/0/tracks?limit=40');
-    const rawItems = (data && Array.isArray(data.data)) ? data.data : [];
-    const candidates = rawItems
-      .filter(item => item && item.title && item.artist && item.artist.name)
-      .map(item => ({
-        artist: item.artist.name,
-        title: item.title,
-        duration: Number(item.duration) || 0,
-        isExplicit: Boolean(item.explicit_lyrics || item.explicit_content_lyrics === 1 || isTextExplicit(item.title))
-      }));
-
-    if (candidates.length === 0) {
-      return sendResponse(200, { success: false });
-    }
-
-    const resolvedTracks = [];
-    const seenIds = new Set();
-    let cIdx = 0;
-
-    const worker = async () => {
-      while (cIdx < candidates.length && resolvedTracks.length < 12) {
-        const c = candidates[cIdx++];
-        if (!c) break;
-        try {
-          const track = await resolveCandidate(c);
-          if (track && !seenIds.has(track.id)) {
-            if (c.isExplicit) track.isExplicit = true;
-            seenIds.add(track.id);
-            if (resolvedTracks.length < 12) {
-              resolvedTracks.push(track);
-            }
-          }
-        } catch (_) {}
-      }
-    };
-
-    await Promise.all([worker(), worker(), worker(), worker()]);
-
-    if (resolvedTracks.length === 0) {
-      return sendResponse(200, { success: false });
-    }
-
-    const title = 'Hot picks ' + new Date().getFullYear();
-    hotPicksCache = {
-      data: { title, tracks: resolvedTracks },
-      expires: Date.now() + 60 * 60 * 1000
-    };
-
-    return sendResponse(200, {
-      success: true,
-      title,
-      tracks: resolvedTracks
-    });
-  } catch (err) {
-    return sendResponse(200, { success: false });
-  } finally {
-    if (!outcome) {
-      outcome = { status: 200, body: { success: false } };
-      resolveLookup(outcome);
-    }
-    if (hotPicksCache.promise === lookupPromise) {
-      hotPicksCache = { data: null, expires: 0 };
-    }
-  }
-}
-
+// handleHotPicks extracted to controllers/discovery.controller.js
 const { handleLastFmRoute } = require('./controllers/lastfm.controller');
 const { handleGetDefaultSettings, handleSaveDefaultSettings } = require('./controllers/settings.controller');
 const lyricsController = require('./controllers/lyrics.controller');
@@ -8783,6 +8452,28 @@ const {
 
 i18nController.initI18nController({
   MAX_BODY_BYTES
+});
+
+const discoveryController = require('./controllers/discovery.controller');
+const {
+  handleTopChart,
+  handleTrending,
+  handleHotPicks
+} = discoveryController;
+
+discoveryController.initDiscoveryController({
+  fetchYandexRussiaChart,
+  fetchYtmCountryChart,
+  fetchDeezerChart,
+  fetchItunesTopSongs,
+  fetchLastFmCountryChart,
+  dedupeTrendingTracks,
+  getDeterministicListeners,
+  formatListeners,
+  boundMap,
+  fetchItunesJson,
+  isTextExplicit,
+  resolveCandidate
 });
 
 let i18nJobRunning = false;

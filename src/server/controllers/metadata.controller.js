@@ -2,12 +2,39 @@
 
 const https = require('https');
 
+function fetchItunesJson(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      timeout: 10000
+    }, (res) => {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        return reject(new Error(`HTTP ${res.statusCode}`));
+      }
+      let raw = '';
+      res.on('data', c => raw += c);
+      res.on('end', () => {
+        try {
+          resolve(JSON.parse(raw));
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error('timeout'));
+    });
+    req.on('error', err => reject(err));
+  });
+}
+
 let httpGetJson = null;
 let cleanTitleForMatching = null;
 let normalizeArtistName = null;
 let upgradeArtworkUrl = null;
 let isTextExplicit = null;
-let fetchItunesJson = null;
 let spotifyGetWithRetry = null;
 let loadSpotifyAuth = null;
 let getSpotifyAuth = null;
@@ -742,6 +769,7 @@ let hotPicksCache = { data: null, expires: 0 };
 
 
 module.exports = {
+  fetchItunesJson,
   initMetadataController,
   fetchTrackCoverUrl,
   fetchTrackCredits,

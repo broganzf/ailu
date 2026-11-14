@@ -478,34 +478,6 @@ spotifyAuthController.initSpotifyAuthController({
   getActivePort: () => ACTIVE_PORT
 });
 // Translation services and DeeL / Google fallback extracted to controllers/i18n.controller.js
-function fetchItunesJson(url) {
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      timeout: 10000
-    }, (res) => {
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        res.resume();
-        return reject(new Error(`HTTP ${res.statusCode}`));
-      }
-      let raw = '';
-      res.on('data', c => raw += c);
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(raw));
-        } catch (e) {
-          reject(e);
-        }
-      });
-    });
-    req.on('timeout', () => {
-      req.destroy();
-      reject(new Error('timeout'));
-    });
-    req.on('error', err => reject(err));
-  });
-}
-
 // Album and playlist search / tracks handlers extracted to controllers/metadata.controller.js
 // handleHotPicks extracted to controllers/discovery.controller.js
 const { handleLastFmRoute } = require('./controllers/lastfm.controller');
@@ -535,6 +507,7 @@ lyricsController.initLyricsController({
 
 const metadataController = require('./controllers/metadata.controller');
 const {
+  fetchItunesJson,
   fetchTrackCoverUrl,
   fetchTrackCredits,
   handleAlbumSearch,
@@ -549,7 +522,6 @@ metadataController.initMetadataController({
   normalizeArtistName,
   upgradeArtworkUrl,
   isTextExplicit,
-  fetchItunesJson,
   spotifyGetWithRetry,
   loadSpotifyAuth,
   getSpotifyAuth: () => spotifyAuthController.getSpotifyAuth(),

@@ -628,7 +628,7 @@ async function createWindow() {
       const { registerLocalAudioIPC } = require('./local-audio-ipc');
       registerLocalAudioIPC({
         getMainWindow: () => mainWindow,
-        THUMBNAILS_DIR
+        THUMBNAILS_DIR: require('../shared/platform').THUMBNAILS_DIR
       });
 
         ipcMain.handle('get-data-dir', () => {

@@ -248,6 +248,7 @@ function findCachedFileByMeta(title, artist) {
 
 async function pruneDiskCache() {
   try {
+    if (!fs.existsSync(CACHE_DIR)) return;
     const files = await fs.promises.readdir(CACHE_DIR);
     const now = Date.now();
     for (const file of files) {

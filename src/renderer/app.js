@@ -128,9 +128,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await HomeCache.init();
 
   // Evaluates modular parts in the DOMContentLoaded scope
-  for (let __i = 0; __i < (window.__AILU_PARTS__ || []).length; __i++) {
-    eval(window.__AILU_PARTS__[__i]);
-  }
+  eval((window.__AILU_PARTS__ || []).join('\n'));
 
   // Preserved for smoke test verification
   async function handleSpotifyLoginImport() {

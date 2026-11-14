@@ -2739,186 +2739,14 @@ const {
 } = artistController;
 
 
-async function handleLocalTrack(req, res, trackId) {
-  const cleanId = cleanTrackId(trackId);
-  let filePath = await findCachedFile(cleanId);
-  if (!filePath) {
-    for (const [cid, meta] of Object.entries(trackMetadataIndex)) {
-      if (cid === cleanId || (meta && meta.title && cleanTrackId(meta.title) === cleanId)) {
-        const extensions = ['.opus', '.webm', '.m4a', '.mp3'];
-        for (const ext of extensions) {
-          const fp = path.join(CACHE_DIR, `${cid}${ext}`);
-          if (fs.existsSync(fp)) { filePath = fp; break; }
-        }
-      }
-      if (filePath) break;
-    }
-  }
+// Local tracks, library audio, and downloaded file streaming extracted to controllers/local-media.controller.js
+const localMediaController = require("./controllers/local-media.controller");
+const {
+  handleLocalTrack,
+  handleLibraryFile,
+  handleDownloadedTrack
+} = localMediaController;
 
-  if (!filePath) {
-    res.writeHead(404);
-    return res.end('File not found in local cache');
-  }
-
-  try {
-    const stat = await fs.promises.stat(filePath);
-    const fileSize = stat.size;
-    const range = req.headers.range;
-
-    const ext = path.extname(filePath).toLowerCase();
-    const mimeTypes = {
-      '.opus': 'audio/ogg; codecs=opus',
-      '.webm': 'audio/webm',
-      '.m4a': 'audio/mp4',
-      '.mp3': 'audio/mpeg'
-    };
-    const contentType = mimeTypes[ext] || 'audio/mpeg';
-
-    if (range) {
-      const parsed = parseByteRange(range, fileSize);
-      if (!parsed) {
-        res.writeHead(416, { 'Content-Range': `bytes */${fileSize}` });
-        res.end();
-        return;
-      }
-      const { start, end } = parsed;
-      const chunksize = (end - start) + 1;
-      const file = fs.createReadStream(filePath, { start, end });
-      const head = {
-        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-        'Accept-Ranges': 'bytes',
-        'Content-Length': chunksize,
-        'Content-Type': contentType,
-      };
-      res.writeHead(206, head);
-      streamFileToResponse(file, res);
-    } else {
-      const head = {
-        'Content-Length': fileSize,
-        'Content-Type': contentType,
-        'Accept-Ranges': 'bytes'
-      };
-      res.writeHead(200, head);
-      streamFileToResponse(fs.createReadStream(filePath), res);
-    }
-  } catch (e) {
-    res.writeHead(500);
-    res.end('Error reading local file');
-  }
-}
-
-const LIBRARY_MIME_TYPES = {
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.flac': 'audio/flac',
-  '.opus': 'audio/ogg; codecs=opus',
-  '.ogg': 'audio/ogg',
-  '.oga': 'audio/ogg',
-  '.m4a': 'audio/mp4',
-  '.aac': 'audio/aac',
-  '.webm': 'audio/webm',
-  '.weba': 'audio/webm'
-};
-
-async function handleLibraryFile(req, res, trackId) {
-  const item = libraryIndex[trackId];
-  if (!item || !item.file) {
-    res.writeHead(404);
-    return res.end('File not found in library');
-  }
-
-  const filePath = path.join(LIBRARY_DIR, item.file);
-  try {
-    const stat = await fs.promises.stat(filePath);
-    const fileSize = stat.size;
-    const range = req.headers.range;
-
-    const ext = path.extname(filePath).toLowerCase();
-    const contentType = LIBRARY_MIME_TYPES[ext] || 'audio/mpeg';
-
-    if (range) {
-      const parsed = parseByteRange(range, fileSize);
-      if (!parsed) {
-        res.writeHead(416, { 'Content-Range': `bytes */${fileSize}` });
-        res.end();
-        return;
-      }
-      const { start, end } = parsed;
-      const chunksize = (end - start) + 1;
-      const file = fs.createReadStream(filePath, { start, end });
-      const head = {
-        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-        'Accept-Ranges': 'bytes',
-        'Content-Length': chunksize,
-        'Content-Type': contentType,
-      };
-      res.writeHead(206, head);
-      streamFileToResponse(file, res);
-    } else {
-      const head = {
-        'Content-Length': fileSize,
-        'Content-Type': contentType,
-        'Accept-Ranges': 'bytes'
-      };
-      res.writeHead(200, head);
-      streamFileToResponse(fs.createReadStream(filePath), res);
-    }
-  } catch (e) {
-    res.writeHead(404);
-    res.end('File not found in library');
-  }
-}
-
-async function handleDownloadedTrack(req, res, name) {
-  const safeName = path.basename(String(name || ''));
-  const ext = path.extname(safeName).toLowerCase();
-  const dir = getDownloadsDir();
-  const filePath = path.join(dir, safeName);
-
-  if (!safeName || !AUDIO_EXTENSIONS.has(ext) || path.dirname(filePath) !== dir) {
-    res.writeHead(404);
-    return res.end('File not found in downloads');
-  }
-
-  try {
-    const stat = await fs.promises.stat(filePath);
-    const fileSize = stat.size;
-    const range = req.headers.range;
-
-    const contentType = LIBRARY_MIME_TYPES[ext] || 'audio/mpeg';
-
-    if (range) {
-      const parsed = parseByteRange(range, fileSize);
-      if (!parsed) {
-        res.writeHead(416, { 'Content-Range': `bytes */${fileSize}` });
-        res.end();
-        return;
-      }
-      const { start, end } = parsed;
-      const chunksize = (end - start) + 1;
-      const file = fs.createReadStream(filePath, { start, end });
-      const head = {
-        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-        'Accept-Ranges': 'bytes',
-        'Content-Length': chunksize,
-        'Content-Type': contentType,
-      };
-      res.writeHead(206, head);
-      streamFileToResponse(file, res);
-    } else {
-      const head = {
-        'Content-Length': fileSize,
-        'Content-Type': contentType,
-        'Accept-Ranges': 'bytes'
-      };
-      res.writeHead(200, head);
-      streamFileToResponse(fs.createReadStream(filePath), res);
-    }
-  } catch (e) {
-    res.writeHead(404);
-    res.end('File not found in downloads');
-  }
-}
 
 // Audio proxy and Google Video chunked proxy extracted to controllers/audio-proxy.controller.js
 const audioProxyController = require("./controllers/audio-proxy.controller");
@@ -3645,6 +3473,16 @@ searchController.initSearchController({
   stripYoutubeTopic,
   findCachedFile,
   prefetchTrack
+});
+localMediaController.initLocalMediaController({
+  cleanTrackId,
+  findCachedFile,
+  getTrackMetadataIndex: () => trackMetadataIndex,
+  streamFileToResponse,
+  getDownloadsDir,
+  AUDIO_EXTENSIONS,
+  CACHE_DIR,
+  LIBRARY_DIR
 });
 appleController.initAppleController({
   fetchItunesJson,

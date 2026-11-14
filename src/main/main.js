@@ -832,7 +832,7 @@ async function createWindow() {
       });
 
         const { registerYouTubeAuthIPC } = require('./youtube-auth-ipc');
-      const { exportYoutubeCookiesToDisk, hasValidYtCookiesFile } = registerYouTubeAuthIPC({
+      const { exportYoutubeCookiesToDisk, hasValidYtCookiesFile, YT_LOGOUT_FLAG } = registerYouTubeAuthIPC({
         DATA_DIR,
         getMainWindow: () => mainWindow,
         safeSend

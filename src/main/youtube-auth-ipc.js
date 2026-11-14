@@ -916,7 +916,8 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
 
   return {
     exportYoutubeCookiesToDisk,
-    hasValidYtCookiesFile
+    hasValidYtCookiesFile,
+    YT_LOGOUT_FLAG
   };
 }
 

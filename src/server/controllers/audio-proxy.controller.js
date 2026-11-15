@@ -214,10 +214,12 @@ async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl 
       forward['user-agent'] = req.headers['user-agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     }
 
+    const ipParam = parsed.searchParams.get('ip') || '';
+    const ipFamily = ipParam.includes(':') ? 6 : (ipParam.includes('.') ? 4 : 0);
     const isGv = hostLower.endsWith('googlevideo.com');
     const proxyReq = client.request(targetUrl, {
       method: req.method,
-      family: 4,
+      family: isGv ? (ipFamily || 4) : 4,
       agent: parsed.protocol === 'https:' ? keepAliveHttpsAgent : undefined,
       headers: forward
     }, (proxyRes) => {
@@ -233,6 +235,17 @@ async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl 
         return handleAudioProxy(req, res, nextUrl, redirectsLeft - 1, initialUrl);
       }
       if (proxyRes.statusCode >= 400) {
+        if (proxyRes.statusCode === 403 && isGv && (!req._gvRetries || req._gvRetries < 3)) {
+          req._gvRetries = (req._gvRetries || 0) + 1;
+          proxyRes.resume();
+          const retryTimer = setTimeout(() => {
+            if (!res.writableEnded && !res.destroyed) {
+              handleAudioProxy(req, res, targetUrl, redirectsLeft, initialUrl);
+            }
+          }, 1200);
+          res.once('close', () => clearTimeout(retryTimer));
+          return;
+        }
         try { logger.log('warn', 'audio-proxy upstream ' + proxyRes.statusCode + ' host=' + parsed.hostname + ' c=' + (parsed.searchParams.get('c') || 'none')); } catch (_) {}
         if (proxyRes.statusCode === 403 || proxyRes.statusCode === 410) {
           evictStreamCache(initialUrl);

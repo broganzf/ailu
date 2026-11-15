@@ -110,15 +110,18 @@ function verifyStreamPlayable(streamUrl, userAgent, redirectsLeft = 3) {
       if (!userAgent) {
         if (cParam === 'IOS') ua = 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
         else if (cParam === 'ANDROID_VR') ua = 'com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+        else if (cParam.startsWith('TVHTML5')) ua = 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36';
       }
+      const ipParam = parsed.searchParams.get('ip') || '';
+      const ipFamily = ipParam.includes(':') ? 6 : (ipParam.includes('.') ? 4 : 0);
       const req = https.request(streamUrl, {
         method: 'GET',
         agent: keepAliveHttpsAgent,
-        family: 4,
+        family: ipFamily || 4,
         timeout: 5000,
         headers: {
           'Host': parsed.host,
-          'Range': 'bytes=0-0',
+          'Range': 'bytes=0-',
           'User-Agent': ua,
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': 'en-us,en;q=0.5'
@@ -734,10 +737,14 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
       const vUrl = `https://www.youtube.com/watch?v=${vid}`;
       const args = [
         '--no-config', '-g', '--no-warnings', '--no-playlist', '--no-check-certificates',
+        '-4',
         '--socket-timeout', '10', '--retries', '2',
-        '-f', 'bestaudio/best',
+        '-f', audioFormat || 'bestaudio/best',
         '--', vUrl
       ];
+      if (YT_EXTRACTOR_ARGS) {
+        args.splice(args.indexOf('-f'), 0, '--extractor-args', YT_EXTRACTOR_ARGS);
+      }
       try {
         const raw = await runYtDlp(args, 15000, { quiet: true, noCookies: true });
         const lines = raw.trim().split('\n').map(l => l.trim()).filter(l => l.startsWith('http'));
@@ -892,8 +899,9 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const fbRaw = await runYtDlp([
             '--no-config', '-g', '--no-warnings', '--no-playlist', '--no-check-certificates',
+            '-4',
             '--socket-timeout', '8', '--retries', '1',
-            '--extractor-args', 'youtube:player_client=default,android_vr',
+            '--extractor-args', YT_EXTRACTOR_ARGS || 'youtube:player_client=default,android_vr',
             '-f', 'bestaudio/18/best',
             `ytsearch1:${q || searchQ} audio`
           ], 10000, { quiet: true, noCookies: true });

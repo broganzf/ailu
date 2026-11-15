@@ -82,7 +82,7 @@ const enabledFeatures = ['MemoryPurgeInBackground'];
 if (process.platform === 'linux') {
   enabledFeatures.push('WaylandWindowDecorations', 'UseOzonePlatform', 'WaylandFractionalScaleV1', 'MediaSessionService', 'HardwareMediaKeyHandling');
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
-  app.commandLine.appendSwitch('disable-features', 'Vulkan,AudioServiceOutOfProcess,MediaRouter,OptimizationGuideModelDownloading,Translate');
+  app.commandLine.appendSwitch('disable-features', 'Vulkan,DefaultANGLEVulkan,VulkanFromANGLE,AudioServiceOutOfProcess,MediaRouter,OptimizationGuideModelDownloading,Translate');
 
   if (process.env.AILU_SKIP_GPU_BUFFER_FLAGS !== '1') {
     app.commandLine.appendSwitch('disable-gpu-memory-buffer-video-frames');

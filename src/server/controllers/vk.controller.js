@@ -1,6 +1,6 @@
 'use strict';
 
-const url = require('url');
+const { parseRequestUrl } = require('../utils/network');
 const logger = require('../../shared/logger');
 
 let ytmusicSearch = null;
@@ -139,7 +139,7 @@ async function handleVkImport(req, res, payload = {}) {
     return send(status || 500, { success: false, error: msg || 'VK import failed' });
   };
 
-  const parsedQuery = (req && req.url) ? url.parse(req.url, true).query : {};
+  const parsedQuery = parseRequestUrl(req && req.url).query;
   const text = String(payload?.text || parsedQuery?.text || '').trim();
   const targetUrl = String(payload?.url || parsedQuery?.url || '').trim();
   let name = payload?.name || parsedQuery?.name || 'VK Music';

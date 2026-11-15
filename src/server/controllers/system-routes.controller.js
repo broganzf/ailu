@@ -141,7 +141,7 @@ if (parsedUrl.pathname === '/api/check-playlist-unavailable' && req.method === '
         res.end(JSON.stringify({ success: false, error: err.message }));
       }
     });
-    return;
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/devsize-memes' && req.method === 'GET') {
@@ -199,7 +199,7 @@ if (parsedUrl.pathname === '/api/proxy-config' && req.method === 'POST') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true }));
     });
-    return;
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/proxy-test' && req.method === 'POST') {
@@ -219,7 +219,7 @@ if (parsedUrl.pathname === '/api/proxy-test' && req.method === 'POST') {
         res.end(JSON.stringify({ success: false, error: err.message }));
       }
     });
-    return;
+    return true;
   }
 
 

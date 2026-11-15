@@ -93,7 +93,7 @@ if (parsedUrl.pathname === '/api/library-add' && req.method === 'POST') {
         res.end(JSON.stringify({ success: false, error: err.message }));
       }
     });
-    return;
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/library-update' && req.method === 'POST') {
@@ -114,7 +114,7 @@ if (parsedUrl.pathname === '/api/library-update' && req.method === 'POST') {
         res.end(JSON.stringify({ success: false, error: err.message }));
       }
     });
-    return;
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/library') {
@@ -189,7 +189,7 @@ if (parsedUrl.pathname === '/api/library-remove' && req.method === 'POST') {
         res.end(JSON.stringify({ success: false, error: err.message }));
       }
     });
-    return;
+    return true;
   }
 
 
@@ -248,7 +248,7 @@ if (parsedUrl.pathname === '/api/track-analysis') {
           res.end(JSON.stringify({ error: e.message }));
         }
       });
-      return;
+      return true;
     }
     const cleanId = cleanTrackId(parsedUrl.query.id || '');
     const meta = trackMetadataIndex[cleanId] || {};
@@ -273,7 +273,7 @@ if (parsedUrl.pathname === '/api/save-track-source' && req.method === 'POST') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true }));
     });
-    return;
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/offline-delete' && req.method === 'POST') {

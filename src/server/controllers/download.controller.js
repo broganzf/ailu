@@ -2,9 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const url = require('url');
 const { spawn } = require('child_process');
-const { isSafeMediaUrl } = require('../utils/network');
+const { isSafeMediaUrl, parseRequestUrl } = require('../utils/network');
 const { upgradeArtworkUrl } = require('./artist.controller');
 const { cleanTrackId, downloadInFlight } = require('./storage-cache.controller');
 
@@ -161,7 +160,7 @@ async function handleDownload(req, res, trackUrl, title, artist, format = 'mp3',
   }
 
   const isRaw = Boolean(raw);
-  const parsedUrl = (req && req.url) ? url.parse(req.url, true) : { query: {} };
+  const parsedUrl = parseRequestUrl(req && req.url);
   let downloadsDir = getDownloadsDir();
   const customDir = parsedUrl.query && parsedUrl.query.customDir;
   if (customDir) {

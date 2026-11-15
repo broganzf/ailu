@@ -90,6 +90,29 @@ function parseByteRange(rangeHeader, fileSize) {
   return { start, end };
 }
 
+function parseRequestUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl || '/', 'http://127.0.0.1');
+    const query = {};
+    for (const [k, v] of u.searchParams.entries()) {
+      if (k in query) {
+        if (Array.isArray(query[k])) query[k].push(v);
+        else query[k] = [query[k], v];
+      } else {
+        query[k] = v;
+      }
+    }
+    return {
+      pathname: u.pathname,
+      query,
+      search: u.search,
+      href: u.href
+    };
+  } catch (_) {
+    return { pathname: '/', query: {}, search: '', href: '/' };
+  }
+}
+
 module.exports = {
   SAFE_MEDIA_URL,
   isSafeMediaUrl,
@@ -97,5 +120,6 @@ module.exports = {
   isPrivateIp,
   normalizeNumericHost,
   isPrivateHost,
-  parseByteRange
+  parseByteRange,
+  parseRequestUrl
 };

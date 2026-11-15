@@ -59,6 +59,17 @@ test('requests with a foreign Origin are rejected', async () => {
   }
 });
 
+test('/api/audio-proxy route is handled and does not fall through to 404', async () => {
+  const port = await startServer(0);
+  try {
+    const res = await request(port, '/api/audio-proxy');
+    assert.strictEqual(res.statusCode, 400);
+    assert.strictEqual(res.body, 'Missing url');
+  } finally {
+    await stopServer();
+  }
+});
+
 test('Spotify login reports callback errors and protects account routes', async () => {
   const port = await startServer(0);
   try {

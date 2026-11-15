@@ -136,7 +136,8 @@ const {
   isPrivateIp,
   normalizeNumericHost,
   isPrivateHost,
-  parseByteRange
+  parseByteRange,
+  parseRequestUrl
 } = require("./utils/network");
 
 function streamFileToResponse(stream, res) {
@@ -974,7 +975,7 @@ async function requestHandler(req, res) {
     return res.end();
   }
 
-  const parsedUrl = url.parse(req.url, true);
+  const parsedUrl = parseRequestUrl(req.url);
   const pathname = parsedUrl.pathname;
 
   if (pathname.startsWith('/api/lastfm/')) { handleLastFmRoute(req, res, pathname); return; }

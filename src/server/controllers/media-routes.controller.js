@@ -52,7 +52,7 @@ function initMediaRoutesController(deps) {
 
 async function handleMediaStreamRoute(req, res, parsedUrl) {
   const ACTIVE_PORT = getActivePort();
-if (parsedUrl.pathname === '/api/lyrics-stream') {
+  if (parsedUrl.pathname === '/api/lyrics-stream') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -62,10 +62,10 @@ if (parsedUrl.pathname === '/api/lyrics-stream') {
     sseClients.add(res);
     res.write(`data: ${JSON.stringify(currentAppState)}\n\n`);
     req.on('close', () => sseClients.delete(res));
-    return;
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/download') {
+  if (parsedUrl.pathname === '/api/download') {
     const trackUrl = parsedUrl.query.url || '';
     const trackId = parsedUrl.query.id || '';
     const streamUrl = parsedUrl.query.streamUrl || '';
@@ -84,55 +84,61 @@ if (parsedUrl.pathname === '/api/download') {
       const n = parseFloat(parsedUrl.query.end);
       if (!isNaN(n)) end = Math.max(0, n);
     }
-    return handleDownload(req, res, trackUrl, title, artist, format, quality, start, end, raw, trackId, streamUrl);
+    await handleDownload(req, res, trackUrl, title, artist, format, quality, start, end, raw, trackId, streamUrl);
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/tmp-file') {
-    return handleTmpFile(req, res, parsedUrl);
+  if (parsedUrl.pathname === '/api/tmp-file') {
+    await handleTmpFile(req, res, parsedUrl);
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/encode' && req.method === 'POST') {
-    return handleEncode(req, res, parsedUrl);
+  if (parsedUrl.pathname === '/api/encode' && req.method === 'POST') {
+    await handleEncode(req, res, parsedUrl);
+    return true;
   }
-
 
   return false;
 }
 
 async function handleMediaPlaybackRoute(req, res, parsedUrl) {
   const ACTIVE_PORT = getActivePort();
-if (parsedUrl.pathname === '/api/prefetch') {
+  if (parsedUrl.pathname === '/api/prefetch') {
     const trackUrl = parsedUrl.query.url || '';
     const trackId = parsedUrl.query.id || '';
     const platform = parsedUrl.query.platform || 'ytmusic';
     prefetchTrack(trackUrl, trackId, platform);
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true }));
+    res.end(JSON.stringify({ success: true }));
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/check-cache') {
+  if (parsedUrl.pathname === '/api/check-cache') {
     const trackId = parsedUrl.query.id || '';
     const cleanId = cleanTrackId(trackId);
     const cachedFile = await findCachedFile(cleanId);
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ 
+    res.end(JSON.stringify({ 
       cached: !!cachedFile, 
       streamUrl: cachedFile ? `http://127.0.0.1:${ACTIVE_PORT}/api/local-track?id=${encodeURIComponent(cleanId)}` : null 
     }));
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/tools-status' || parsedUrl.pathname === '/api/tools/status') {
+  if (parsedUrl.pathname === '/api/tools-status' || parsedUrl.pathname === '/api/tools/status') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(require('../tools').toolsStatus()));
+    res.end(JSON.stringify(require('../tools').toolsStatus()));
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/tools-install' || parsedUrl.pathname === '/api/tools/install') {
+  if (parsedUrl.pathname === '/api/tools-install' || parsedUrl.pathname === '/api/tools/install') {
     require('../tools').ensureTools().catch(() => {});
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ started: true }));
+    res.end(JSON.stringify({ started: true }));
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/stream-info') {
+  if (parsedUrl.pathname === '/api/stream-info') {
     const trackUrl = parsedUrl.query.url || '';
     const trackId = parsedUrl.query.id || '';
     const platform = parsedUrl.query.platform || 'ytmusic';
@@ -142,30 +148,33 @@ if (parsedUrl.pathname === '/api/stream-info') {
     const thumbnail = parsedUrl.query.thumbnail || '';
     const rawTimeout = parseInt(parsedUrl.query.timeout, 10);
     const timeoutSec = isNaN(rawTimeout) ? 20 : Math.max(5, Math.min(30, rawTimeout));
-    return handleStreamInfo(req, res, trackUrl, trackId, platform, title, artist, duration, thumbnail, timeoutSec);
+    await handleStreamInfo(req, res, trackUrl, trackId, platform, title, artist, duration, thumbnail, timeoutSec);
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/local-track') {
+  if (parsedUrl.pathname === '/api/local-track') {
     const trackId = parsedUrl.query.id || '';
-    return handleLocalTrack(req, res, trackId);
+    await handleLocalTrack(req, res, trackId);
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/downloaded-track') {
+  if (parsedUrl.pathname === '/api/downloaded-track') {
     const name = parsedUrl.query.name || '';
-    return handleDownloadedTrack(req, res, name);
+    await handleDownloadedTrack(req, res, name);
+    return true;
   }
-
 
   return false;
 }
 
 async function handleMediaImageRoute(req, res, parsedUrl) {
   const ACTIVE_PORT = getActivePort();
-if (parsedUrl.pathname === '/api/image-proxy') {
+  if (parsedUrl.pathname === '/api/image-proxy') {
     const target = parsedUrl.query.url || '';
     if (!/^https?:\/\//i.test(target)) {
       res.writeHead(400);
-      return res.end();
+      res.end();
+      return true;
     }
     const key = crypto.createHash('sha1').update(target).digest('hex');
     const cachePath = path.join(THUMBNAILS_DIR, `proxy-${key}.img`);
@@ -199,42 +208,47 @@ if (parsedUrl.pathname === '/api/image-proxy') {
     }
     if (!buffer) {
       res.writeHead(302, { Location: target });
-      return res.end();
+      res.end();
+      return true;
     }
     res.writeHead(200, { 'Content-Type': imageContentType(buffer), 'Cache-Control': 'public, max-age=31536000' });
-    return res.end(buffer);
+    res.end(buffer);
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/local-thumbnail') {
+  if (parsedUrl.pathname === '/api/local-thumbnail') {
     const trackId = parsedUrl.query.id || '';
     const cleanId = cleanTrackId(trackId);
     const thumbPath = path.join(THUMBNAILS_DIR, `${cleanId}.jpg`);
     if (fs.existsSync(thumbPath)) {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000' });
-      return streamFileToResponse(fs.createReadStream(thumbPath), res);
+      streamFileToResponse(fs.createReadStream(thumbPath), res);
+      return true;
     }
     res.writeHead(404);
-    return res.end('Thumbnail not cached');
+    res.end('Thumbnail not cached');
+    return true;
   }
-
 
   return false;
 }
 
 async function handleMediaLyricsProxyRoute(req, res, parsedUrl) {
   const ACTIVE_PORT = getActivePort();
-if (parsedUrl.pathname === '/api/audio-proxy') {
+  if (parsedUrl.pathname === '/api/audio-proxy') {
     const targetUrl = parsedUrl.query.url || '';
-    return handleAudioProxy(req, res, targetUrl);
+    handleAudioProxy(req, res, targetUrl);
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/save-custom-lyrics' && req.method === 'POST') {
+  if (parsedUrl.pathname === '/api/save-custom-lyrics' && req.method === 'POST') {
     const title = parsedUrl.query.title || '';
     const artist = parsedUrl.query.artist || '';
-    return handleSaveCustomLyrics(req, res, title, artist);
+    await handleSaveCustomLyrics(req, res, title, artist);
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/lyrics-words') {
+  if (parsedUrl.pathname === '/api/lyrics-words') {
     const title = parsedUrl.query.title || '';
     const artist = parsedUrl.query.artist || '';
     const duration = parseFloat(parsedUrl.query.duration) || 0;
@@ -244,22 +258,24 @@ if (parsedUrl.pathname === '/api/lyrics-words') {
       const lines = await fetchNetEaseWords(title, artist, duration);
       if (lines && lines.length > 0) {
         res.writeHead(200);
-        return res.end(JSON.stringify({ success: true, lines: lines }));
+        res.end(JSON.stringify({ success: true, lines: lines }));
+        return true;
       }
     } catch (_) {}
     res.writeHead(200);
-    return res.end(JSON.stringify({ success: false, lines: [] }));
+    res.end(JSON.stringify({ success: false, lines: [] }));
+    return true;
   }
 
-if (parsedUrl.pathname === '/api/lyrics') {
+  if (parsedUrl.pathname === '/api/lyrics') {
     const title = parsedUrl.query.title || '';
     const artist = parsedUrl.query.artist || '';
     const allowOnline = parsedUrl.query.online !== '0';
     const source = parsedUrl.query.source || 'auto';
     const duration = parseFloat(parsedUrl.query.duration) || 0;
-    return handleLyrics(req, res, title, artist, allowOnline, source, duration);
+    await handleLyrics(req, res, title, artist, allowOnline, source, duration);
+    return true;
   }
-
 
   return false;
 }

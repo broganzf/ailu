@@ -1,6 +1,6 @@
 'use strict';
 
-const url = require('url');
+const { parseRequestUrl } = require('../utils/network');
 
 let serverCountryChartCache = new Map();
 let serverTrendingCache = {};
@@ -45,7 +45,7 @@ function initDiscoveryController(opts = {}) {
 }
 
 async function handleTopChart(req, res) {
-  const parsedUrl = url.parse(req.url, true);
+  const parsedUrl = parseRequestUrl(req.url);
   const country = String(parsedUrl.query.country || 'ua').toLowerCase().replace(/[^a-z]/g, '') || 'ua';
   const cached = serverCountryChartCache.get(country);
   if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0 && Date.now() - cached.ts < 30 * 60 * 1000) {
@@ -112,7 +112,7 @@ async function handleTopChart(req, res) {
 }
 
 async function handleTrending(req, res) {
-  const parsedUrl = url.parse(req.url, true);
+  const parsedUrl = parseRequestUrl(req.url);
   const region = String(parsedUrl.query.region || 'us').toLowerCase().replace(/[^a-z]/g, '') || 'us';
   const artistsParam = String(parsedUrl.query.artists || '').trim();
   const cacheKey = region + (artistsParam ? ':' + artistsParam.slice(0, 40) : '');

@@ -6,7 +6,7 @@ const https = require("https");
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
-const { isSafeMediaUrl } = require("../utils/network");
+const { isSafeMediaUrl, parseRequestUrl } = require("../utils/network");
 
 let logger = console;
 let streamUrlCache = new Map();
@@ -520,7 +520,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   };
   artist = stripYoutubeTopic(artist);
   trackUrl = normalizeSoundCloudUrl(trackUrl);
-  const parsedUrl = (req && req.url) ? require('url').parse(req.url, true) : { query: {} };
+  const parsedUrl = parseRequestUrl(req && req.url);
   const bust = Boolean(parsedUrl.query && parsedUrl.query.bust);
   const blockedIds = String(parsedUrl.query?.blocked || '').split(',').map(s => s.trim()).filter(Boolean);
   const forShare = Boolean(parsedUrl.query && parsedUrl.query.forShare === '1');

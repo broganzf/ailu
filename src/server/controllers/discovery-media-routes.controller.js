@@ -88,7 +88,7 @@ if (parsedUrl.pathname === '/api/tiktok-import') {
         const inputUrl = payload.url || parsedUrl.query.url || '';
         return handleTikTokImport(req, res, inputUrl);
       });
-      return;
+      return true;
     }
     const inputUrl = parsedUrl.query.url || '';
     return handleTikTokImport(req, res, inputUrl);
@@ -102,7 +102,7 @@ if (parsedUrl.pathname === '/api/vk-import') {
         const payload = safeJsonParse(body, {});
         return handleVkImport(req, res, payload);
       });
-      return;
+      return true;
     }
     const payload = { url: parsedUrl.query.url || '', text: parsedUrl.query.text || '' };
     return handleVkImport(req, res, payload);
@@ -141,7 +141,7 @@ if (parsedUrl.pathname === '/api/hot') {
   }
 
   if (await handleSpotifyAuthRoute(req, res, parsedUrl)) {
-    return;
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/search') {
@@ -159,7 +159,7 @@ if (parsedUrl.pathname === '/api/vibe' && req.method === 'POST') {
       const payload = safeJsonParse(body, {});
       handleVibeRecommendations(req, res, payload);
     });
-    return;
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/net-check') {

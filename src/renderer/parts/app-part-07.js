@@ -332,6 +332,9 @@
       cfTailAudio = new Audio();
       cfTailAudio.crossOrigin = 'anonymous';
     }
+    if (audioEngine && typeof audioEngine.connectTailAudioElement === 'function') {
+      audioEngine.connectTailAudioElement(cfTailAudio);
+    }
     const startVol = state.isMuted ? 0 : Math.max(0, Math.min(1, state.volume * state.volume * (state.audioSettings?.volume || 1)));
     if (startVol <= 0.01) return;
     try {

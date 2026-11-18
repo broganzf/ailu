@@ -75,15 +75,50 @@
       if (this._cachedReverbImpulse && this._cachedReverbSampleRate === rate) {
         return this._cachedReverbImpulse;
       }
-      const len = Math.floor(rate * 0.6);
+      const durationSec = 1.4;
+      const len = Math.floor(rate * durationSec);
       const impulse = ctx.createBuffer(2, len, rate);
       const left = impulse.getChannelData(0);
       const right = impulse.getChannelData(1);
-      for (let i = 0; i < len; i++) {
-        const decay = Math.exp(-i / (rate * 0.15));
-        left[i] = (Math.random() * 2 - 1) * decay;
-        right[i] = (Math.random() * 2 - 1) * decay;
+
+      // Early reflection cluster taps (delayMs, gainL, gainR) for spatial depth
+      const earlyTaps = [
+        [0.008, 0.45, 0.15],
+        [0.015, 0.22, 0.38],
+        [0.023, 0.31, 0.18],
+        [0.031, 0.14, 0.29],
+        [0.042, 0.20, 0.12]
+      ];
+      for (let t = 0; t < earlyTaps.length; t++) {
+        const [timeSec, gL, gR] = earlyTaps[t];
+        const tapIdx = Math.floor(timeSec * rate);
+        if (tapIdx < len) {
+          left[tapIdx] += gL;
+          right[tapIdx] += gR;
+        }
       }
+
+      // Late diffuse tail with progressive high-frequency absorption
+      let prevL = 0;
+      let prevR = 0;
+      const preDelaySamples = Math.floor(0.012 * rate);
+      const decayTime = rate * 0.38;
+
+      for (let i = 0; i < len; i++) {
+        if (i < preDelaySamples) continue;
+        const decay = Math.exp(-(i - preDelaySamples) / decayTime);
+        const rawL = (Math.random() * 2 - 1) * decay;
+        const rawR = (Math.random() * 2 - 1) * decay;
+
+        // Progressive HF damping: lowpass coefficient increases over time
+        const damp = Math.min(0.85, 0.15 + 0.7 * (i / len));
+        prevL = prevL * damp + rawL * (1 - damp);
+        prevR = prevR * damp + rawR * (1 - damp);
+
+        left[i] += prevL * 0.85;
+        right[i] += prevR * 0.85;
+      }
+
       this._cachedReverbImpulse = impulse;
       this._cachedReverbSampleRate = rate;
       return impulse;
@@ -260,6 +295,17 @@
 
       this.applySettings();
       if (audioElement.paused) this.suspendAudioContextDebounced(45000);
+    }
+
+    connectTailAudioElement(tailAudioElement) {
+      if (!tailAudioElement || !this.ctx || !this.graphInitialized || !this.stdInput) return;
+      try {
+        if (!tailAudioElement._graphAttached) {
+          const source = this.ctx.createMediaElementSource(tailAudioElement);
+          source.connect(this.stdInput);
+          tailAudioElement._graphAttached = true;
+        }
+      } catch (_) {}
     }
 
 

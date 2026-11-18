@@ -253,7 +253,7 @@ function runGUI() {
         nodeIntegration: false,
         contextIsolation: true,
         webSecurity: false,
-        backgroundThrottling: true,
+        backgroundThrottling: false,
         spellcheck: false
       }
     });

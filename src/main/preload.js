@@ -1,11 +1,27 @@
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
+function bindIpcListener(channel, callback) {
+  if (typeof callback !== 'function') return () => {};
+  const listener = (_event, data) => callback(data);
+  ipcRenderer.on(channel, listener);
+  return () => {
+    try {
+      ipcRenderer.removeListener(channel, listener);
+    } catch (_) {}
+  };
+}
+
+const resolvedServerToken = (() => {
+  try {
+    const syncToken = ipcRenderer.sendSync('get-server-token-sync');
+    if (typeof syncToken === 'string' && syncToken) return syncToken;
+  } catch (_) {}
+  const arg = process.argv.find((a) => a.startsWith('--ailu-token='));
+  return arg ? arg.slice('--ailu-token='.length) : '';
+})();
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  serverToken: (() => {
-    const arg = process.argv.find((a) => a.startsWith('--ailu-token='));
-    return arg ? arg.slice('--ailu-token='.length) : '';
-  })(),
+  serverToken: resolvedServerToken,
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),
@@ -17,9 +33,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   pickLocalFiles: () => ipcRenderer.invoke('pick-local-files'),
   pickLocalFolder: () => ipcRenderer.invoke('pick-local-folder'),
   rescanLocalMetadata: (paths) => ipcRenderer.invoke('rescan-local-metadata', paths),
-  onWindowVisibility: (callback) => {
-    ipcRenderer.on('window-visibility', (event, visible) => callback(visible));
-  },
+  onWindowVisibility: (callback) => bindIpcListener('window-visibility', callback),
   setZoomFactor: (factor) => {
     try {
       webFrame.setZoomFactor(factor);
@@ -61,19 +75,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
     try { ipcRenderer.send('install-update-now'); } catch (_) {}
     try { ipcRenderer.send('update-action', 'now'); } catch (_) {}
   },
-  onUpdateAvailable: (cb) => ipcRenderer.on('update-available', (e, d) => cb(d)),
-  onUpdateDownloaded: (cb) => ipcRenderer.on('update-downloaded', (e, d) => cb(d)),
-  onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (e, d) => cb(d)),
-  onUpdateReady: (cb) => ipcRenderer.on('update-ready', (e, d) => cb(d)),
-  onUpdateError: (cb) => ipcRenderer.on('update-error', (e, d) => cb(d)),
-  onUpdateNotAvailable: (cb) => ipcRenderer.on('update-not-available', (e, d) => cb(d)),
+  onUpdateAvailable: (cb) => bindIpcListener('update-available', cb),
+  onUpdateDownloaded: (cb) => bindIpcListener('update-downloaded', cb),
+  onUpdateProgress: (cb) => bindIpcListener('update-progress', cb),
+  onUpdateReady: (cb) => bindIpcListener('update-ready', cb),
+  onUpdateError: (cb) => bindIpcListener('update-error', cb),
+  onUpdateNotAvailable: (cb) => bindIpcListener('update-not-available', cb),
+  onUpdateStatus: (cb) => bindIpcListener('update-status', cb),
+  onLyricsUpdate: (cb) => bindIpcListener('lyrics-update', cb),
+  onStartupDeepLink: (cb) => bindIpcListener('deep-link', cb),
+  onThemeChanged: (cb) => bindIpcListener('theme-changed', cb),
+  onPluginChanged: (cb) => bindIpcListener('plugin-changed', cb),
+  onGlobalShortcut: (cb) => bindIpcListener('media-control', cb),
   setTrayOnClose: (enabled) => ipcRenderer.send('set-tray-on-close', enabled),
   getMultiInstance: () => ipcRenderer.invoke('get-multi-instance'),
   setMultiInstance: (v) => ipcRenderer.send('set-multi-instance', v),
+  getSmoothWheelScrolling: () => ipcRenderer.invoke('get-smooth-wheel-scrolling'),
+  setSmoothWheelScrolling: (v) => ipcRenderer.send('set-smooth-wheel-scrolling', !!v),
   getGlobalShortcuts: () => ipcRenderer.invoke('get-global-shortcuts'),
   setGlobalShortcuts: (v) => ipcRenderer.send('set-global-shortcuts', v),
-  onMediaCommand: (cb) => ipcRenderer.on('media-command', (e, cmd) => cb(cmd)),
-  onMediaControl: (cb) => ipcRenderer.on('media-control', (e, action) => cb(action)),
+  onMediaCommand: (cb) => bindIpcListener('media-command', cb),
+  onMediaControl: (cb) => bindIpcListener('media-control', cb),
   toggleMiniWindow: () => ipcRenderer.invoke('toggle-mini-window'),
   setMiniLyrics: (enabled) => ipcRenderer.invoke('set-mini-lyrics', enabled),
   isWindows: process.platform === 'win32',
@@ -82,7 +104,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setMediaKeys: (v) => ipcRenderer.send('set-media-keys', v),
   mediaKeysActive: () => ipcRenderer.send('media-keys-active'),
   welcomeFinish: (detail) => ipcRenderer.send('welcome-finish', detail),
-  onWelcomeResult: (cb) => ipcRenderer.on('welcome-result', (e, d) => cb(d)),
+  onWelcomeResult: (cb) => bindIpcListener('welcome-result', cb),
   getLauncherInfo: () => ipcRenderer.invoke('launcher-info'),
   installLauncher: () => ipcRenderer.invoke('install-launcher'),
   listThemes: () => ipcRenderer.invoke('themes-list'),
@@ -110,14 +132,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   youtubePlaybackLogin: () => ipcRenderer.invoke('youtube-playback-login'),
   youtubePlaybackLogout: () => ipcRenderer.invoke('youtube-playback-logout'),
   youtubePlaybackStatus: () => ipcRenderer.invoke('youtube-playback-status'),
-  onYoutubePlaybackAuth: (callback) => ipcRenderer.on('youtube-playback-auth', (event, result) => callback(result)),
+  onYoutubePlaybackAuth: (callback) => bindIpcListener('youtube-playback-auth', callback),
+  spotifyWebLogin: () => ipcRenderer.invoke('spotify-web-login'),
+  spotifyWebRefresh: () => ipcRenderer.invoke('spotify-web-refresh'),
+  spotifyWebLogout: () => ipcRenderer.invoke('spotify-web-logout'),
+  onSpotifyWebAuth: (callback) => bindIpcListener('spotify-web-auth', callback),
   savePlaylistsJson: (payload) => ipcRenderer.invoke('save-playlists-json', payload),
   showPlaylistContextMenu: (playlistId, options) => ipcRenderer.invoke('show-playlist-context-menu', playlistId, options),
-  accountExport: (payload) => ipcRenderer.invoke('account-export', payload),
-  accountImport: () => ipcRenderer.invoke('account-import'),
+  accountExport: (payload, passphrase) => ipcRenderer.invoke('account-export', payload, passphrase),
+  accountImport: (passphrase) => ipcRenderer.invoke('account-import', passphrase),
   storageInitSync: () => ipcRenderer.sendSync('storage-get-all-sync'),
   storageSaveBatch: (data) => ipcRenderer.send('storage-save-batch', data),
+  storageSavePatch: (patch) => ipcRenderer.send('storage-save-patch', patch),
   storageSaveSync: (data) => ipcRenderer.sendSync('storage-save-sync', data),
   readCacheFile: () => ipcRenderer.invoke('cache-read'),
   writeCacheFile: (data) => ipcRenderer.send('cache-write', data),
+  onDeepLink: (callback) => bindIpcListener('deep-link', callback),
 });

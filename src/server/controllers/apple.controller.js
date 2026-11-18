@@ -11,7 +11,24 @@ function initAppleController(opts = {}) {
 }
 
 async function handleAppleImport(req, res, inputUrl) {
-  const albumMatch = (inputUrl || '').match(/music\.apple\.com\/(?:[a-z]{2}\/)?album\/(?:[^/]+\/)?(\d+)/i);
+  const rawUrl = String(inputUrl || '').trim();
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch (_) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, error: 'Invalid Apple Music playlist URL' }));
+    return true;
+  }
+  const hostname = (parsedUrl.hostname || '').toLowerCase();
+  if ((parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
+      (hostname !== 'music.apple.com' && !hostname.endsWith('.music.apple.com'))) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, error: 'Invalid Apple Music playlist URL' }));
+    return true;
+  }
+
+  const albumMatch = parsedUrl.pathname.match(/^\/(?:[a-z]{2}\/)?album\/(?:[^/]+\/)?(\d+)/i);
   if (albumMatch) {
     try {
       const data = await fetchItunesJson(`https://itunes.apple.com/lookup?id=${albumMatch[1]}&entity=song`);
@@ -32,38 +49,43 @@ async function handleAppleImport(req, res, inputUrl) {
           });
         if (tracks.length > 0) {
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({
+          res.end(JSON.stringify({
             success: true,
             name: albumItem.collectionName || 'Album',
             cover: (albumItem.artworkUrl100 || '').replace('100x100', '600x600'),
             tracks
           }));
+          return true;
         }
       }
     } catch (_) {}
   }
 
-  const m = (inputUrl || '').match(/music\.apple\.com\/.*?(pl\.(?:u-)?[a-zA-Z0-9_-]+)/i);
+  const m = parsedUrl.pathname.match(/\/(pl\.(?:u-)?[a-zA-Z0-9_-]+)/i);
   if (!m) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, error: 'Invalid Apple Music playlist URL' }));
+    res.end(JSON.stringify({ success: false, error: 'Invalid Apple Music playlist URL' }));
+    return true;
   }
 
   try {
-    const fetched = await fetchHtmlWithRedirects(inputUrl, 5, 15000);
+    const fetched = await fetchHtmlWithRedirects(parsedUrl.toString(), 5, 15000);
     const { statusCode, body } = fetched;
 
     if (statusCode === 404) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: 'not_found', status: 404 }));
+      res.end(JSON.stringify({ success: false, error: 'not_found', status: 404 }));
+      return true;
     }
     if (statusCode === 429) {
       res.writeHead(429, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: 'rate_limit', status: 429 }));
+      res.end(JSON.stringify({ success: false, error: 'rate_limit', status: 429 }));
+      return true;
     }
     if (statusCode === 401 || statusCode === 403) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: 'private', status: 403 }));
+      res.end(JSON.stringify({ success: false, error: 'private', status: 403 }));
+      return true;
     }
 
     let parsedData = null;
@@ -81,7 +103,8 @@ async function handleAppleImport(req, res, inputUrl) {
     if (!parsedData) {
       const isPriv = /private|sign\s*in|login/i.test(body);
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: isPriv ? 'private' : 'restricted', status: 403 }));
+      res.end(JSON.stringify({ success: false, error: isPriv ? 'private' : 'restricted', status: 403 }));
+      return true;
     }
 
     const tracks = [];
@@ -159,18 +182,21 @@ async function handleAppleImport(req, res, inputUrl) {
     if (!tracks.length) {
       const isPriv = /private|sign\s*in|login/i.test(body) || !tracks.length;
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: isPriv ? 'private' : 'restricted', status: 403 }));
+      res.end(JSON.stringify({ success: false, error: isPriv ? 'private' : 'restricted', status: 403 }));
+      return true;
     }
 
     const total = totalCount || tracks.length;
     const hasMore = total > tracks.length;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, name: plTitle || 'Apple Music Playlist', cover: plCover, tracks, hasMore, total }));
+    res.end(JSON.stringify({ success: true, name: plTitle || 'Apple Music Playlist', cover: plCover, tracks, hasMore, total }));
+    return true;
   } catch (err) {
     try { logger.error('Apple import failed: ' + inputUrl, err); } catch (_) {}
     const isNet = err.message === 'timeout' || /fetch|network|dns|econnrefused|etimedout/i.test(err.message || '');
     res.writeHead(isNet ? 504 : 500, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, error: isNet ? 'network' : 'unknown', status: isNet ? 504 : 500 }));
+    res.end(JSON.stringify({ success: false, error: isNet ? 'network' : 'unknown', status: isNet ? 504 : 500 }));
+    return true;
   }
 }
 

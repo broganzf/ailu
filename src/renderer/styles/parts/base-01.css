@@ -97,7 +97,7 @@ body {
 ::-webkit-scrollbar { width: 5px; height: 5px; background: transparent; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
-.is-scrolling::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 28%, transparent); }
+:hover::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background: color-mix(in srgb, var(--md-sys-color-on-surface) 28%, transparent); }
 .settings-card::-webkit-scrollbar,
 .modal-card::-webkit-scrollbar,
 .dialog-card::-webkit-scrollbar,

@@ -6,7 +6,6 @@ const { getTrackNormalizedKey, isDuplicateOrVariantTrack, isSpamOrUnofficial, pa
 const { extractYtIdFromAny } = require('./youtube-direct.controller');
 const { scoreImportedCandidate } = require('./stream.controller');
 
-let fetch = globalThis.fetch;
 let httpGetJson = async () => null;
 let searchYtmTracks = async () => [];
 let stripYoutubeTopic = (s) => s;
@@ -15,11 +14,11 @@ let parseYtmDuration = parseDurationSeconds;
 let recentlyRecommendedTrackIds = new Set();
 let recentlyRecommendedKeys = new Set();
 let dzArtistIdCache = new Map();
-let boundMap = (m, max) => m;
+let boundMap = (m) => m;
 let vibeCache = new Map();
+let saveTrackSource = () => {};
 
 function initVibeController(deps) {
-  if (deps.fetch) fetch = deps.fetch;
   if (deps.httpGetJson) httpGetJson = deps.httpGetJson;
   if (deps.searchYtmTracks) searchYtmTracks = deps.searchYtmTracks;
   if (deps.stripYoutubeTopic) stripYoutubeTopic = deps.stripYoutubeTopic;
@@ -30,6 +29,7 @@ function initVibeController(deps) {
   if (deps.boundMap) boundMap = deps.boundMap;
   if (deps.vibeCache) vibeCache = deps.vibeCache;
   if (deps.parseYtmDuration) parseYtmDuration = deps.parseYtmDuration;
+  if (typeof deps.saveTrackSource === 'function') saveTrackSource = deps.saveTrackSource;
 }
 function buildDiscoveryQueries(profile, seeds = []) {
   const profileArtists = (profile?.topArtists || []).map(a => typeof a === 'string' ? a : a?.name).filter(Boolean);
@@ -148,6 +148,7 @@ async function dzArtistId(name) {
       }
       const id = match?.id ? String(match.id) : null;
       dzArtistIdCache.set(cacheKey, { id, expires: Date.now() + 24 * 3600 * 1000 });
+      boundMap(dzArtistIdCache, 100);
       return id;
     } catch (_) {
       if (dzArtistIdCache.get(cacheKey)?.promise === lookupPromise) {
@@ -157,6 +158,7 @@ async function dzArtistId(name) {
     }
   })();
   dzArtistIdCache.set(cacheKey, { promise: lookupPromise, expires: 0 });
+  boundMap(dzArtistIdCache, 100);
   return lookupPromise;
 }
 
@@ -393,6 +395,7 @@ async function ytMixTracks(seed) {
       }
 
       ytMixCache.set(cacheKey, { expires: Date.now() + 30 * 60 * 1000, tracks: dedupedResults });
+      boundMap(ytMixCache, 50);
       return dedupedResults;
     } catch (_) {
       ytMixCache.delete(cacheKey);
@@ -400,6 +403,7 @@ async function ytMixTracks(seed) {
     }
   })();
   ytMixCache.set(cacheKey, { expires: 0, promise: lookupPromise });
+  boundMap(ytMixCache, 50);
   return lookupPromise;
 }
 
@@ -579,6 +583,15 @@ async function resolveCandidate(c) {
     if (cacheKey) {
       resolvedCache.set(cacheKey, hit);
       boundMap(resolvedCache, 200);
+    }
+    if (c.artist && c.title && hit.id) {
+      try {
+        saveTrackSource(c.artist, c.title, {
+          resolvedId: hit.id,
+          url: 'https://www.youtube.com/watch?v=' + hit.id,
+          platform: 'ytmusic'
+        });
+      } catch (_) {}
     }
   }
 
@@ -881,6 +894,7 @@ async function recommendVibeTracks(historyTracks, favoriteTracks, platform = 'yo
       expires: Date.now() + 20 * 60 * 1000,
       tracks: finalTracks
     });
+    boundMap(vibeCache, 50);
   }
 
   return {

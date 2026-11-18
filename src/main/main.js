@@ -1,53 +1,50 @@
-const { app, BrowserWindow, dialog, ipcMain, screen, shell, Tray, Menu, nativeImage, globalShortcut, powerMonitor, session, safeStorage } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, screen, shell, Tray, Menu, nativeImage, globalShortcut, powerMonitor, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const http = require('http');
 const url = require('url');
 const { pathToFileURL } = url;
-const { spawn, execFile } = require('child_process');
-const crypto = require('crypto');
+const { spawn } = require('child_process');
 const zlib = require('zlib');
-const {
-  createCodeVerifier,
-  createCodeChallenge,
-  createOAuthState,
-  createAuthorizationUrl,
-  exchangeAuthorizationCode,
-  refreshAccessToken
-} = require('./google-oauth');
-const { fetchYouTubeLibrary } = require('./youtube-data');
-const RFACC_KEY = crypto.createHash('sha256').update('ailu-account-key-v1').digest();
+const { encryptAccount, decryptAccount } = require('./account-crypto');
 const APP_ID = 'io.github.rootscripts.ailu';
 const IS_MAC = process.platform === 'darwin';
 
+const TRUSTED_EXTERNAL_HOSTS = new Set([
+  'accounts.spotify.com',
+  'accounts.google.com',
+  'music.youtube.com',
+  'youtube.com',
+  'www.youtube.com',
+  'ko-fi.com',
+  'last.fm',
+  'www.last.fm',
+  'github.com',
+  't.me'
+]);
+
+function safeOpenExternal(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    if (parsed.protocol === 'https:') {
+      const host = parsed.hostname.toLowerCase();
+      if (TRUSTED_EXTERNAL_HOSTS.has(host)) {
+        shell.openExternal(parsed.toString());
+        return true;
+      }
+    } else if (parsed.protocol === 'http:' && parsed.hostname === '127.0.0.1') {
+      shell.openExternal(parsed.toString());
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+const VALID_PROXY_RE = /^(https?|socks4|socks5):\/\/[a-zA-Z0-9.-]+:\d{1,5}$/i;
+
 app.setName('Ailu');
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
-
-function encryptAccount(dataObj) {
-  const jsonStr = typeof dataObj === 'string' ? dataObj : JSON.stringify(dataObj);
-  const compressed = zlib.deflateRawSync(Buffer.from(jsonStr, 'utf8'));
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', RFACC_KEY, iv);
-  const encrypted = Buffer.concat([cipher.update(compressed), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  const header = Buffer.from('RFAC');
-  return Buffer.concat([header, iv, tag, encrypted]);
-}
-
-function decryptAccount(buffer) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 32) throw new Error('Invalid account file');
-  if (buffer.subarray(0, 4).toString('utf8') !== 'RFAC') throw new Error('Invalid file header');
-  const iv = buffer.subarray(4, 16);
-  const tag = buffer.subarray(16, 32);
-  const encrypted = buffer.subarray(32);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', RFACC_KEY, iv);
-  decipher.setAuthTag(tag);
-  const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
-  const decompressed = zlib.inflateRawSync(decrypted);
-  return JSON.parse(decompressed.toString('utf8'));
-}
-const { LIBRARY_DIR, DATA_DIR, resolveBinary, tutorialDone, markTutorialDone, readStartupConfig, writeStartupConfig, cookieJarHasYtLogin } = require('../shared/platform');
+const { DATA_DIR, resolveBinary, tutorialDone, markTutorialDone, readStartupConfig, writeStartupConfig } = require('../shared/platform');
 const { getLauncherInfo, installLauncher } = require('./launcher');
 const { getSystemAudioOutputInfo } = require('../shared/audio-output');
 const { log, tail, LOG_DIR } = require('../shared/logger');
@@ -78,11 +75,12 @@ function safeSend(win, channel, ...args) {
   } catch (_) {}
 }
 
-const enabledFeatures = ['MemoryPurgeInBackground'];
+const startupCfg = readStartupConfig();
+const enabledFeatures = [];
 if (process.platform === 'linux') {
   enabledFeatures.push('WaylandWindowDecorations', 'UseOzonePlatform', 'WaylandFractionalScaleV1', 'MediaSessionService', 'HardwareMediaKeyHandling');
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
-  app.commandLine.appendSwitch('disable-features', 'Vulkan,DefaultANGLEVulkan,VulkanFromANGLE,AudioServiceOutOfProcess,MediaRouter,OptimizationGuideModelDownloading,Translate');
+  app.commandLine.appendSwitch('disable-features', 'Vulkan,DefaultANGLEVulkan,VulkanFromANGLE,MediaRouter,OptimizationGuideModelDownloading,Translate');
 
   if (process.env.AILU_SKIP_GPU_BUFFER_FLAGS !== '1') {
     app.commandLine.appendSwitch('disable-gpu-memory-buffer-video-frames');
@@ -102,24 +100,24 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('enable-prefer-compositing-to-lcd-text');
+if (startupCfg.smoothWheelScrolling !== true) {
+  app.commandLine.appendSwitch('disable-smooth-scrolling');
+}
 app.commandLine.appendSwitch('renderer-process-limit', '1');
 app.commandLine.appendSwitch('disable-component-update');
 app.commandLine.appendSwitch('disable-background-networking');
 app.commandLine.appendSwitch('disable-domain-reliability');
 app.commandLine.appendSwitch('disable-sync');
 app.commandLine.appendSwitch('disable-speech-api');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512 --expose-gc');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=2048');
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 
-function performAppMemoryTrim() {
-  try {
-    if (global.gc) global.gc();
-  } catch (_) {}
-}
+function performAppMemoryTrim() {}
 
-setInterval(performAppMemoryTrim, 180000);
+setInterval(performAppMemoryTrim, 180000).unref();
 app.on('ready', () => {
-  const cleanUA = (app.userAgentFallback || '').replace(/\s*Electron\/[^\s]+/gi, '').replace(/\s*riff\/[^\s]+/gi, '').replace(/\s*ailu\/[^\s]+/gi, '');
+  const cleanUA = (app.userAgentFallback || '').replace(/\s*Electron\/[^\s]+/gi, '').replace(/\s*ailu\/[^\s]+/gi, '');
   if (cleanUA) app.userAgentFallback = cleanUA;
 });
 
@@ -152,7 +150,7 @@ if (process.argv.includes('lyrics') || process.argv.includes('--lyrics')) {
 }
 
 function runGUI() {
-  const { startServer, PORT, getServerToken } = require('../server/server');
+  const { startServer, stopServer, PORT, getServerToken } = require('../server/server');
   const discordRPC = require('./discord');
 
   let mainWindow = null;
@@ -160,14 +158,44 @@ function runGUI() {
   const gotLock = app.requestSingleInstanceLock();
   if (!gotLock && !allowMulti) { app.quit(); return; }
   if (!gotLock && allowMulti) app.setPath('userData', `${app.getPath('userData')}-instance-${process.pid}`);
-  let youtubePlaybackWindow = null;
-  app.on('second-instance', () => {
+
+  if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient('ailu', process.execPath, [path.resolve(process.argv[1])]);
+    }
+  } else {
+    app.setAsDefaultProtocolClient('ailu');
+  }
+
+  let pendingDeepLink = null;
+  function handleDeepLinkUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.startsWith('ailu://')) return;
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+      mainWindow.webContents.send('deep-link', rawUrl);
+    } else {
+      pendingDeepLink = rawUrl;
+    }
+  }
+
+  const initialArg = process.argv.find((arg) => typeof arg === 'string' && arg.startsWith('ailu://'));
+  if (initialArg) pendingDeepLink = initialArg;
+
+  app.on('second-instance', (event, commandLine) => {
     if (allowMulti) return;
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
       mainWindow.focus();
     }
+    if (Array.isArray(commandLine)) {
+      const deepLink = commandLine.find((arg) => typeof arg === 'string' && arg.startsWith('ailu://'));
+      if (deepLink) handleDeepLinkUrl(deepLink);
+    }
+  });
+
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    handleDeepLinkUrl(url);
   });
   let serverPort = PORT;
   let tray = null;
@@ -175,38 +203,35 @@ function runGUI() {
   let trayOnClose = process.platform !== 'linux';
   let isMiniWindow = false;
   let miniWindow = null;
-  let preMiniBounds = null;
+  const approvedDirs = new Set();
 
   const windowStatePath = path.join(app.getPath('userData'), 'window-state.json');
   const CACHE_FILE = path.join(app.getPath('userData'), 'cache.json');
-
-  const PRIMARY_STORAGE_FILE = path.join(__dirname, '../storage.json');
   const FALLBACK_STORAGE_FILE = path.join(app.getPath('userData'), 'storage.json');
 
   const { setupStorageAndWindow } = require('./window-state');
-const {
-  readWindowState,
-  clampBoundsToDisplay,
-  getResponsiveWindowBounds,
-  persistWindowState
-} = setupStorageAndWindow({
-  DATA_DIR,
-  getMainWindow: () => mainWindow,
-  windowStatePath,
-  CACHE_FILE,
-  PRIMARY_STORAGE_FILE,
-  FALLBACK_STORAGE_FILE,
-  getIsMiniWindow: () => isMiniWindow
-});
+  const {
+    readWindowState,
+    clampBoundsToDisplay,
+    getResponsiveWindowBounds,
+    persistWindowState,
+    schedulePersistWindowState
+  } = setupStorageAndWindow({
+    DATA_DIR,
+    getMainWindow: () => mainWindow,
+    windowStatePath,
+    CACHE_FILE,
+    FALLBACK_STORAGE_FILE,
+    getIsMiniWindow: () => isMiniWindow
+  });
 
-async function createWindow() {
+  async function createWindow() {
     serverPort = await startServer(PORT);
     const firstRun = !tutorialDone();
     const initialBounds = getResponsiveWindowBounds();
     const savedState = readWindowState();
 
     const primaryDisplay = screen.getPrimaryDisplay();
-    const scaleFactor = primaryDisplay.scaleFactor;
 
     mainWindow = new BrowserWindow({
       x: initialBounds.x,
@@ -215,43 +240,52 @@ async function createWindow() {
       height: initialBounds.height,
       minWidth: 800,
       minHeight: 540,
-                                   backgroundColor: firstRun ? '#8d5ef2' : '#000000',
-                                   title: 'Ailu',
-                                   icon: path.join(__dirname, '../../assets', 'icon.png'),
-                                   frame: IS_MAC,
-                                   titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
-                                   ...(IS_MAC ? { trafficLightPosition: { x: 14, y: 13 } } : {}),
-                                   show: false,
-                                   useContentSize: true,
-                                   webPreferences: {
-                                     preload: path.join(__dirname, 'preload.js'),
-                                   additionalArguments: [`--ailu-token=${getServerToken()}`],
-                                   nodeIntegration: false,
-                                   contextIsolation: true,
-                                   webSecurity: false,
-                                   backgroundThrottling: true,
-                                   spellcheck: false
-                                   }
+      backgroundColor: firstRun ? '#8d5ef2' : '#000000',
+      title: 'Ailu',
+      icon: path.join(__dirname, '../../assets', 'icon.png'),
+      frame: IS_MAC,
+      titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
+      ...(IS_MAC ? { trafficLightPosition: { x: 14, y: 13 } } : {}),
+      show: false,
+      useContentSize: false,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        nodeIntegration: false,
+        contextIsolation: true,
+        webSecurity: false,
+        backgroundThrottling: true,
+        spellcheck: false
+      }
     });
 
-    if (process.env.AILU_DEBUG === '1') {
-      mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
-        console.log(`[Renderer] [${level}] ${message} (${sourceId}:${line})`);
-      });
-    }
-
-    if (savedState?.isMaximized) {
-      mainWindow.maximize();
-    }
+    const shouldMaximize = !!savedState?.isMaximized;
 
     mainWindow.once('ready-to-show', () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       mainWindow.show();
+      if (shouldMaximize) {
+        if (process.platform === 'linux') {
+          // On Linux (especially Wayland/Hyprland tiling WMs with suppress_event = "maximize"),
+          // calling mainWindow.maximize() causes Wayland to reject the request and collapse
+          // the surface to minWidth/minHeight (800x540). Setting workArea bounds directly fills
+          // the screen cleanly without triggering compositor maximize suppression.
+          mainWindow.setBounds(primaryDisplay.workArea);
+        } else {
+          mainWindow.maximize();
+        }
+      }
     });
     // Fallback show in case Wayland delays or skips ready-to-show
     setTimeout(() => {
       if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
         mainWindow.show();
+        if (shouldMaximize) {
+          if (process.platform === 'linux') {
+            mainWindow.setBounds(primaryDisplay.workArea);
+          } else {
+            mainWindow.maximize();
+          }
+        }
       }
     }, 600);
 
@@ -264,7 +298,6 @@ async function createWindow() {
       }, delayMs);
     };
 
-    mainWindow.on('blur', () => scheduleWindowTrim(1500));
     mainWindow.on('minimize', () => scheduleWindowTrim(400));
     mainWindow.on('hide', () => scheduleWindowTrim(400));
 
@@ -277,6 +310,12 @@ async function createWindow() {
         if (!mainWindow || mainWindow.isDestroyed()) return;
         const result = detail && !detail.skipped ? detail : null;
         mainWindow.setBackgroundColor('#000000');
+        if (!mainWindow.isMaximized() && !mainWindow.isFullScreen()) {
+          const cur = mainWindow.getBounds();
+          if (cur.width <= 920 || cur.height <= 600) {
+            mainWindow.setBounds(getResponsiveWindowBounds());
+          }
+        }
         mainWindow.webContents.once('did-finish-load', () => { if (result) mainWindow.webContents.send('welcome-result', result); });
         mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
         require('./updater').initUpdater(() => mainWindow);
@@ -285,15 +324,45 @@ async function createWindow() {
 
 
 
-    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-      shell.openExternal(url);
+    const allowedLocalUrls = new Set([
+      pathToFileURL(path.join(__dirname, '../renderer/index.html')).href,
+      pathToFileURL(path.join(__dirname, '../renderer/welcome.html')).href
+    ]);
+    const isAllowedRendererNavigation = (navUrl) => {
+      try {
+        const clean = String(navUrl || '').split('#')[0].split('?')[0];
+        return allowedLocalUrls.has(clean);
+      } catch (_) {
+        return false;
+      }
+    };
+
+    mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+      safeOpenExternal(targetUrl);
       return { action: 'deny' };
+    });
+
+    mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+      if (!isAllowedRendererNavigation(targetUrl)) {
+        event.preventDefault();
+        safeOpenExternal(targetUrl);
+      }
+    });
+
+    mainWindow.webContents.on('will-redirect', (event, targetUrl) => {
+      if (!isAllowedRendererNavigation(targetUrl)) {
+        event.preventDefault();
+      }
     });
 
     mainWindow.webContents.on('did-finish-load', () => {
       try {
         const curUrl = mainWindow.webContents.getURL() || '';
         if (curUrl.includes('index.html')) {
+          if (pendingDeepLink) {
+            mainWindow.webContents.send('deep-link', pendingDeepLink);
+            pendingDeepLink = null;
+          }
           if (mainWindow.webContents.navigationHistory?.clear) {
             mainWindow.webContents.navigationHistory.clear();
           } else if (mainWindow.webContents.clearHistory) {
@@ -305,11 +374,10 @@ async function createWindow() {
 
     mainWindow.on('minimize', () => {
       safeSend(mainWindow, 'window-visibility', false);
-      if (global.gc) global.gc();
     });
 
     mainWindow.on('blur', () => {
-      if (global.gc) global.gc();
+      // Memory trim is debounced smoothly via scheduleWindowTrim to prevent UI stutter
     });
 
     mainWindow.on('restore', () => {
@@ -327,12 +395,12 @@ async function createWindow() {
     mainWindow.once('ready-to-show', () => {
       updateWindowsThumbar(false);
     });
-    mainWindow.on('resize', persistWindowState);
-    mainWindow.on('move', persistWindowState);
-    mainWindow.on('maximize', persistWindowState);
-    mainWindow.on('unmaximize', persistWindowState);
-    mainWindow.on('enter-full-screen', persistWindowState);
-    mainWindow.on('leave-full-screen', persistWindowState);
+    mainWindow.on('resize', () => schedulePersistWindowState(300));
+    mainWindow.on('move', () => schedulePersistWindowState(300));
+    mainWindow.on('maximize', () => schedulePersistWindowState(100));
+    mainWindow.on('unmaximize', () => schedulePersistWindowState(100));
+    mainWindow.on('enter-full-screen', () => schedulePersistWindowState(100));
+    mainWindow.on('leave-full-screen', () => schedulePersistWindowState(100));
     mainWindow.on('close', (e) => {
       persistWindowState();
       if (trayOnClose && tray && !isQuitting) {
@@ -361,9 +429,34 @@ async function createWindow() {
   });
 
     ipcMain.on('window-maximize', () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        if (mainWindow.isMaximized()) mainWindow.unmaximize();
-        else mainWindow.maximize();
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+      } else {
+        if (process.platform === 'linux') {
+          const currentBounds = mainWindow.getBounds();
+          const display = screen.getDisplayMatching(currentBounds) || screen.getPrimaryDisplay();
+          const workArea = display.workArea;
+          const isPracticallyMaximized =
+            Math.abs(currentBounds.width - workArea.width) <= 12 &&
+            Math.abs(currentBounds.height - workArea.height) <= 12;
+
+          if (isPracticallyMaximized) {
+            const targetW = Math.min(1440, Math.max(1024, Math.round(workArea.width * 0.82)));
+            const targetH = Math.min(900, Math.max(680, Math.round(workArea.height * 0.86)));
+            mainWindow.setBounds({
+              x: workArea.x + Math.round((workArea.width - targetW) / 2),
+              y: workArea.y + Math.round((workArea.height - targetH) / 2),
+              width: targetW,
+              height: targetH
+            });
+          } else {
+            try { mainWindow.maximize(); } catch (_) {}
+            mainWindow.setBounds(workArea);
+          }
+        } else {
+          mainWindow.maximize();
+        }
       }
     });
 
@@ -371,10 +464,20 @@ async function createWindow() {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
     });
 
+    ipcMain.removeAllListeners('get-server-token-sync');
+    ipcMain.on('get-server-token-sync', (event) => {
+      try {
+        const frameUrl = event.senderFrame && event.senderFrame.url ? String(event.senderFrame.url) : '';
+        if (event.senderFrame && (!frameUrl || frameUrl.startsWith('file://'))) {
+          event.returnValue = getServerToken();
+          return;
+        }
+      } catch (_) {}
+      event.returnValue = '';
+    });
+
     ipcMain.on('open-external', (e, u) => {
-      if (/^https:\/\/(?:accounts\.spotify\.com|accounts\.google\.com|music\.youtube\.com|(?:www\.)?youtube\.com|ko-fi\.com|(?:www\.)?last\.fm|github\.com)\//i.test(String(u))) {
-        shell.openExternal(String(u));
-      }
+      safeOpenExternal(u);
     });
 
     const thumbarIconCache = new Map();
@@ -527,6 +630,9 @@ async function createWindow() {
       ipcMain.handle('set-app-proxy', async (event, proxyUrl) => {
         try {
           const clean = String(proxyUrl || '').trim();
+          if (clean && !VALID_PROXY_RE.test(clean)) {
+            return { success: false, error: 'Invalid proxy URL format' };
+          }
           const config = clean
             ? { proxyRules: clean, proxyBypassRules: '<local>,127.0.0.1,localhost' }
             : { mode: 'direct' };
@@ -571,18 +677,10 @@ async function createWindow() {
         if (discordRPC && discordRPC.reconnectRPC) discordRPC.reconnectRPC();
         return true;
       });
-      ipcMain.on('discord-rpc-reconnect', () => {
-        if (discordRPC && discordRPC.reconnectRPC) discordRPC.reconnectRPC();
-      });
 
       ipcMain.handle('get-cache-size', async () => {
-        const fs = require('fs');
-        const path = require('path');
-        const os = require('os');
-        const { session } = require('electron');
-
         let webSize = 0;
-        try { webSize = await session.defaultSession.getCacheSize(); } catch(e) {}
+        try { webSize = await session.defaultSession.getCacheSize(); } catch (e) {}
 
         let audioSize = 0;
         const tracksDir = require('../shared/platform').CACHE_DIR;
@@ -592,30 +690,25 @@ async function createWindow() {
           if (fs.existsSync(tracksDir)) {
             for (const file of fs.readdirSync(tracksDir)) {
               if (audioExtRegex.test(file)) {
-                try { audioSize += fs.statSync(path.join(tracksDir, file)).size; } catch(e) {}
+                try { audioSize += fs.statSync(path.join(tracksDir, file)).size; } catch (e) {}
               }
             }
           }
-        } catch(e) {}
+        } catch (e) {}
         try {
           if (fs.existsSync(thumbnailsDir)) {
             for (const file of fs.readdirSync(thumbnailsDir)) {
-              try { audioSize += fs.statSync(path.join(thumbnailsDir, file)).size; } catch(e) {}
+              try { audioSize += fs.statSync(path.join(thumbnailsDir, file)).size; } catch (e) {}
             }
           }
-        } catch(e) {}
+        } catch (e) {}
 
         return { audio: audioSize, web: webSize };
       });
 
       ipcMain.handle('clear-cache', async () => {
-        const fs = require('fs');
-        const path = require('path');
-        const os = require('os');
-        const { session } = require('electron');
-        
-        try { await session.defaultSession.clearCache(); } catch(e) {}
-        try { await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }); } catch(e) {}
+        try { await session.defaultSession.clearCache(); } catch (e) {}
+        try { await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }); } catch (e) {}
 
         const tracksDir = require('../shared/platform').CACHE_DIR;
         const thumbnailsDir = require('../shared/platform').THUMBNAILS_DIR;
@@ -624,18 +717,18 @@ async function createWindow() {
           if (fs.existsSync(tracksDir)) {
             for (const file of fs.readdirSync(tracksDir)) {
               if (audioExtRegex.test(file)) {
-                try { fs.unlinkSync(path.join(tracksDir, file)); } catch(e) {}
+                try { fs.unlinkSync(path.join(tracksDir, file)); } catch (e) {}
               }
             }
           }
-        } catch(e) {}
+        } catch (e) {}
         try {
           if (fs.existsSync(thumbnailsDir)) {
             for (const file of fs.readdirSync(thumbnailsDir)) {
-              try { fs.unlinkSync(path.join(thumbnailsDir, file)); } catch(e) {}
+              try { fs.unlinkSync(path.join(thumbnailsDir, file)); } catch (e) {}
             }
           }
-        } catch(e) {}
+        } catch (e) {}
 
         return true;
       });
@@ -651,7 +744,7 @@ async function createWindow() {
         THUMBNAILS_DIR: require('../shared/platform').THUMBNAILS_DIR
       });
 
-        ipcMain.handle('get-data-dir', () => {
+      ipcMain.handle('get-data-dir', () => {
         const platform = require('../shared/platform');
         return {
           dir: platform.DATA_DIR,
@@ -667,14 +760,24 @@ async function createWindow() {
           defaultPath: platform.DATA_DIR,
           properties: ['openDirectory', 'createDirectory']
         });
-        return r.canceled ? null : r.filePaths[0];
+        if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
+        const picked = path.resolve(r.filePaths[0]);
+        approvedDirs.add(picked);
+        return picked;
       });
 
       ipcMain.handle('set-data-dir', async (event, payload) => {
         const platform = require('../shared/platform');
-        const target = payload && payload.dir ? path.resolve(String(payload.dir)) : null;
+        const rawDir = payload && payload.dir ? String(payload.dir).trim() : '';
         const move = !!(payload && payload.move);
-        if (!target) return { ok: false, error: 'No folder selected' };
+        if (!rawDir) return { ok: false, error: 'No folder selected' };
+        if (rawDir.startsWith('\\\\') || rawDir.includes('\0')) {
+          return { ok: false, error: 'Invalid folder path' };
+        }
+        const target = path.resolve(rawDir);
+        if (target !== path.resolve(platform.DEFAULT_DATA_DIR) && !approvedDirs.has(target)) {
+          return { ok: false, error: 'Please select the folder using the directory picker' };
+        }
 
         const current = path.resolve(platform.DATA_DIR);
         if (target === current) return { ok: true, dir: target, moved: false };
@@ -708,7 +811,7 @@ async function createWindow() {
           try { await platform.removeDataEntries(current); } catch (e) {}
         }
 
-        return { ok: true, dir: target, moved: move };
+        return { ok: true, dir: target, moved: move, restartRequired: true };
       });
 
       const defaultDownloadsDir = () => require('../shared/platform').defaultDownloadDir();
@@ -731,7 +834,10 @@ async function createWindow() {
           defaultPath: platform.resolveDownloadDir() || defaultDownloadsDir() || undefined,
           properties: ['openDirectory', 'createDirectory']
         });
-        return r.canceled ? null : r.filePaths[0];
+        if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
+        const picked = path.resolve(r.filePaths[0]);
+        approvedDirs.add(picked);
+        return picked;
       });
 
       ipcMain.handle('set-download-dir', async (event, payload) => {
@@ -741,8 +847,15 @@ async function createWindow() {
           platform.setDownloadDir(null);
           return { ok: true, dir: defaultDownloadsDir(), reset: true };
         }
-        const target = payload && payload.dir ? path.resolve(String(payload.dir)) : null;
-        if (!target) return { ok: false, error: 'No folder selected' };
+        const rawDir = payload && payload.dir ? String(payload.dir).trim() : '';
+        if (!rawDir) return { ok: false, error: 'No folder selected' };
+        if (rawDir.startsWith('\\\\') || rawDir.includes('\0')) {
+          return { ok: false, error: 'Invalid folder path' };
+        }
+        const target = path.resolve(rawDir);
+        if (!approvedDirs.has(target) && target !== path.resolve(defaultDownloadsDir())) {
+          return { ok: false, error: 'Please select the folder using the directory picker' };
+        }
         try {
           fs.mkdirSync(target, { recursive: true });
           fs.accessSync(target, fs.constants.W_OK);
@@ -754,8 +867,9 @@ async function createWindow() {
       });
 
       ipcMain.on('restart-app', () => {
+        isQuitting = true;
         app.relaunch();
-        app.exit(0);
+        app.quit();
       });
 
       ipcMain.on('set-tray-on-close', (e, v) => {
@@ -764,6 +878,9 @@ async function createWindow() {
 
       ipcMain.handle('get-multi-instance', () => !!readStartupConfig().multiInstance);
       ipcMain.on('set-multi-instance', (e, value) => { writeStartupConfig({ multiInstance: !!value }); });
+
+      ipcMain.handle('get-smooth-wheel-scrolling', () => !!readStartupConfig().smoothWheelScrolling);
+      ipcMain.on('set-smooth-wheel-scrolling', (_e, value) => { writeStartupConfig({ smoothWheelScrolling: !!value }); });
 
       ipcMain.handle('get-global-shortcuts', () => !!readStartupConfig().globalShortcuts);
       ipcMain.on('set-global-shortcuts', (e, val) => {
@@ -850,13 +967,20 @@ async function createWindow() {
         decryptAccount
       });
 
-        const { registerYouTubeAuthIPC } = require('./youtube-auth-ipc');
-      const { exportYoutubeCookiesToDisk, hasValidYtCookiesFile, YT_LOGOUT_FLAG } = registerYouTubeAuthIPC({
+      const { registerYouTubeAuthIPC } = require('./youtube-auth-ipc');
+      const { exportYoutubeCookiesToDisk, YT_LOGOUT_FLAG } = registerYouTubeAuthIPC({
         DATA_DIR,
         getMainWindow: () => mainWindow,
         safeSend
       });
-        function setupTray() {
+
+      const { registerSpotifyWebAuthIPC } = require('./spotify-web-auth-ipc');
+      registerSpotifyWebAuthIPC({
+        DATA_DIR,
+        getMainWindow: () => mainWindow,
+        safeSend
+      });
+      function setupTray() {
         try {
           const iconPath = path.join(__dirname, '../../assets', 'icon.png');
           let trayIcon = nativeImage.createFromPath(iconPath);
@@ -901,9 +1025,24 @@ async function createWindow() {
 
       app.on('before-quit', () => {
         isQuitting = true;
+        try { stopServer(); } catch (_) {}
       });
 
       app.whenReady().then(() => {
+        try {
+          session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+          session.defaultSession.setPermissionCheckHandler(() => false);
+          const googleSess = session.fromPartition('persist:ailu-google');
+          if (googleSess) {
+            googleSess.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+            googleSess.setPermissionCheckHandler(() => false);
+          }
+          const spotifySess = session.fromPartition('persist:ailu-spotify');
+          if (spotifySess) {
+            spotifySess.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+            spotifySess.setPermissionCheckHandler(() => false);
+          }
+        } catch (_) {}
         if (!fs.existsSync(YT_LOGOUT_FLAG)) exportYoutubeCookiesToDisk().catch(() => {});
         global.ailuSessionFetch = (urlStr, opts) => session.defaultSession.fetch(urlStr, opts);
         if (process.platform === 'darwin' && app.dock) {
@@ -947,18 +1086,7 @@ async function createWindow() {
         try {
           session.defaultSession.webRequest.onHeadersReceived(
             {
-              urls: [
-                '*://*.googlevideo.com/*',
-                '*://*.ytimg.com/*',
-                '*://*.ggpht.com/*',
-                '*://*.googleusercontent.com/*',
-                '*://*.scdn.co/*',
-                '*://*.spotifycdn.com/*',
-                '*://*.mzstatic.com/*',
-                '*://*.sndcdn.com/*',
-                '*://*.dzcdn.net/*',
-                '*://*.yandex.net/*'
-              ]
+              urls: ['*://*.googlevideo.com/*']
             },
             (details, callback) => {
               const rh = Object.assign({}, details.responseHeaders || {});

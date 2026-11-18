@@ -3,21 +3,19 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
 const { spawn } = require('child_process');
 
 let THUMBNAILS_DIR = '';
 let CACHE_DIR = '';
 let fetch = globalThis.fetch;
-let executeYtDlp = async () => '';
 let cleanTrackId = (id) => id;
 let findCachedFile = async () => null;
 let saveTrackMetadata = () => {};
-let broadcastSSE = () => {};
 let downloadingSet = new Set();
 let prefetchingSet = new Set();
-let downloadInFlight = new Map();
 let YT_EXTRACTOR_ARGS = '';
-let YT_PLAYER_CLIENTS = ['default', 'android_vr'];
 let getMetaCacheId = () => '';
 let googleVideoUserAgent = () => 'Mozilla/5.0';
 let ytDlpCommand = (args) => ({ bin: 'yt-dlp', args });
@@ -32,22 +30,32 @@ let extractYtIdFromAny = (s) => (s || '');
 let fetchDirectYoutubeStreamServer = async () => null;
 let ACTIVE_PORT = 38472;
 let PORT = 38472;
+let getActivePort = () => ACTIVE_PORT || PORT;
+let getSavedTrackSource = () => null;
 let cacheSet = (map, k, v) => map.set(k, v);
+
+async function linkOrCopyFile(srcPath, destPath) {
+  try {
+    await fs.promises.link(srcPath, destPath);
+  } catch (err) {
+    if (err && (err.code === 'EXDEV' || err.code === 'EPERM' || err.code === 'ENOTSUP')) {
+      try { await fs.promises.copyFile(srcPath, destPath); } catch (_) {}
+    } else if (err && err.code !== 'EEXIST') {
+      try { await fs.promises.copyFile(srcPath, destPath); } catch (_) {}
+    }
+  }
+}
 
 function initMediaCacheController(deps) {
   if (deps.THUMBNAILS_DIR) THUMBNAILS_DIR = deps.THUMBNAILS_DIR;
   if (deps.CACHE_DIR) CACHE_DIR = deps.CACHE_DIR;
   if (deps.fetch) fetch = deps.fetch;
-  if (deps.executeYtDlp) executeYtDlp = deps.executeYtDlp;
   if (deps.cleanTrackId) cleanTrackId = deps.cleanTrackId;
   if (deps.findCachedFile) findCachedFile = deps.findCachedFile;
   if (deps.saveTrackMetadata) saveTrackMetadata = deps.saveTrackMetadata;
-  if (deps.broadcastSSE) broadcastSSE = deps.broadcastSSE;
   if (deps.downloadingSet) downloadingSet = deps.downloadingSet;
   if (deps.prefetchingSet) prefetchingSet = deps.prefetchingSet;
-  if (deps.downloadInFlight) downloadInFlight = deps.downloadInFlight;
   if (deps.YT_EXTRACTOR_ARGS) YT_EXTRACTOR_ARGS = deps.YT_EXTRACTOR_ARGS;
-  if (deps.YT_PLAYER_CLIENTS) YT_PLAYER_CLIENTS = deps.YT_PLAYER_CLIENTS;
   if (deps.getMetaCacheId) getMetaCacheId = deps.getMetaCacheId;
   if (deps.googleVideoUserAgent) googleVideoUserAgent = deps.googleVideoUserAgent;
   if (deps.ytDlpCommand) ytDlpCommand = deps.ytDlpCommand;
@@ -62,6 +70,8 @@ function initMediaCacheController(deps) {
   if (deps.fetchDirectYoutubeStreamServer) fetchDirectYoutubeStreamServer = deps.fetchDirectYoutubeStreamServer;
   if (deps.ACTIVE_PORT) ACTIVE_PORT = deps.ACTIVE_PORT;
   if (deps.PORT) PORT = deps.PORT;
+  if (typeof deps.getActivePort === 'function') getActivePort = deps.getActivePort;
+  if (typeof deps.getSavedTrackSource === 'function') getSavedTrackSource = deps.getSavedTrackSource;
   if (deps.cacheSet) cacheSet = deps.cacheSet;
 }
 
@@ -139,16 +149,20 @@ async function cacheResolvedStreamToDisk(rawStreamUrl, primaryCleanId, secondary
     }
     const resp = await fetch(rawStreamUrl, { headers, signal: AbortSignal.timeout(45000) });
     if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
-    const arrayBuf = await resp.arrayBuffer();
-    const buf = Buffer.from(arrayBuf);
-    if (buf.length > 64000) {
-      await fs.promises.writeFile(tempPath, buf);
+    if (typeof Readable.fromWeb === 'function' && typeof resp.body.getReader === 'function') {
+      await pipeline(Readable.fromWeb(resp.body), fs.createWriteStream(tempPath));
+    } else {
+      const arrayBuf = await resp.arrayBuffer();
+      await fs.promises.writeFile(tempPath, Buffer.from(arrayBuf));
+    }
+    const st = await fs.promises.stat(tempPath);
+    if (st.size > 64000) {
       await fs.promises.rename(tempPath, finalPath);
       for (const id of ids) {
         if (id !== mainId) {
           const aliasPath = path.join(CACHE_DIR, `${id}${ext}`);
           if (!fs.existsSync(aliasPath)) {
-            try { await fs.promises.copyFile(finalPath, aliasPath); } catch (_) {}
+            await linkOrCopyFile(finalPath, aliasPath);
           }
         }
         saveTrackMetadata(id, {
@@ -158,9 +172,11 @@ async function cacheResolvedStreamToDisk(rawStreamUrl, primaryCleanId, secondary
           duration: meta.duration || 0,
           thumbnail: meta.thumbnail || '',
           platform: platform || 'ytmusic',
-          fileSize: buf.length
+          fileSize: st.size
         });
       }
+    } else {
+      try { await fs.promises.unlink(tempPath); } catch (_) {}
     }
   } catch (_) {
     try { if (fs.existsSync(tempPath)) await fs.promises.unlink(tempPath); } catch (_) {}
@@ -175,6 +191,8 @@ async function cacheResolvedStreamToDisk(rawStreamUrl, primaryCleanId, secondary
 }
 
 async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}) {
+  const safeTrackUrl = String(trackUrl || '').trim();
+  if (!safeTrackUrl || safeTrackUrl.startsWith('-')) return;
   const cleanId = cleanTrackId(trackId);
   if (downloadingSet.has(cleanId) || await findCachedFile(cleanId)) return;
   downloadingSet.add(cleanId);
@@ -184,7 +202,6 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}) {
   const args = [
     '--no-config',
     '--no-playlist',
-    '--no-check-certificates',
     '--no-warnings',
     '-x',
     '--audio-format', 'best',
@@ -195,7 +212,7 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}) {
     args.push('--extractor-args', YT_EXTRACTOR_ARGS);
   }
 
-  args.push(trackUrl);
+  args.push('--', safeTrackUrl);
 
   if (meta.thumbnail) {
     cacheThumbnailToDisk(cleanId, meta.thumbnail).catch(() => {});
@@ -235,7 +252,7 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}) {
                 if (aliasId !== cleanId) {
                   const aliasPath = path.join(CACHE_DIR, `${aliasId}${ext}`);
                   if (!fs.existsSync(aliasPath)) {
-                    try { await fs.promises.copyFile(outputPath, aliasPath); } catch (_) {}
+                    await linkOrCopyFile(outputPath, aliasPath);
                   }
                 }
                 saveTrackMetadata(aliasId, {
@@ -275,16 +292,28 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}) {
   })).catch(() => { downloadingSet.delete(cleanId); });
 }
 
-async function prefetchTrack(trackUrl, trackId, platform) {
+async function prefetchTrack(trackUrl, trackId, platform, qualityParam = 'medium', title = '', artist = '') {
   trackUrl = normalizeSoundCloudUrl(trackUrl);
   let cleanId = cleanTrackId(trackId);
   if (!cleanId && trackUrl && trackUrl.includes('v=')) {
     cleanId = cleanTrackId(trackUrl.split('v=')[1].split('&')[0]);
   }
-  const quality = 'medium';
-  const cacheKey = (cleanId || trackUrl).toLowerCase() + '_' + quality;
-  if (!cacheKey || prefetchingSet.size > 2) return;
-  if (streamUrlCache.has(cacheKey) || prefetchingSet.has(cacheKey) || streamInfoInflight.has(cacheKey)) return;
+  const rawQual = String(qualityParam || 'medium').toLowerCase().trim();
+  const quality = (rawQual === 'low' || rawQual === 'medium' || rawQual === 'high' || rawQual === 'max') ? rawQual : 'medium';
+  const cleanArtist = String(artist || '').toLowerCase().trim();
+  const cleanTitle = String(title || '').toLowerCase().trim();
+  const metaStreamKey = (cleanArtist && cleanTitle) ? `${cleanArtist}::${cleanTitle}_${quality}` : null;
+  if (!extractYtIdFromAny(cleanId) && artist && title) {
+    const saved = getSavedTrackSource(artist, title);
+    if (saved && saved.resolvedId && extractYtIdFromAny(saved.resolvedId)) {
+      cleanId = cleanTrackId(saved.resolvedId);
+    }
+  }
+  const baseId = (cleanId || trackUrl || (cleanArtist && cleanTitle ? `${cleanArtist}_${cleanTitle}` : '')).toLowerCase();
+  if (!baseId) return;
+  const cacheKey = baseId + '_' + quality;
+  if (!cacheKey || prefetchingSet.size > 3) return;
+  if (streamUrlCache.has(cacheKey) || (metaStreamKey && streamUrlCache.has(metaStreamKey)) || prefetchingSet.has(cacheKey) || streamInfoInflight.has(cacheKey)) return;
   prefetchingSet.add(cacheKey);
   let resolveInflight;
   const inflightPromise = new Promise(resolve => { resolveInflight = resolve; });
@@ -297,7 +326,8 @@ async function prefetchTrack(trackUrl, trackId, platform) {
       streamUrl = await fetchDirectYoutubeStreamServer(cleanId, quality);
     }
     if (streamUrl) {
-      const portVal = typeof ACTIVE_PORT !== 'undefined' ? ACTIVE_PORT : PORT;
+      const livePort = typeof getActivePort === 'function' ? getActivePort() : 0;
+      const portVal = livePort || (typeof ACTIVE_PORT !== 'undefined' ? ACTIVE_PORT : PORT);
       const isHls = streamUrl.includes('.m3u8');
       const proxied = 'http://127.0.0.1:' + portVal + '/api/audio-proxy?url=' + encodeURIComponent(streamUrl);
       const data = {
@@ -308,8 +338,10 @@ async function prefetchTrack(trackUrl, trackId, platform) {
         proxyUrl: proxied,
         isHls: isHls
       };
-      cacheSet(streamUrlCache, cacheKey, { timestamp: Date.now(), data });
-      if (cleanId) cacheSet(streamUrlCache, cleanId + '_' + quality, { timestamp: Date.now(), data });
+      const entry = { timestamp: Date.now(), data };
+      cacheSet(streamUrlCache, cacheKey, entry);
+      if (cleanId) cacheSet(streamUrlCache, cleanId.toLowerCase() + '_' + quality, entry);
+      if (metaStreamKey) cacheSet(streamUrlCache, metaStreamKey, entry);
     }
   } catch (_) {
   } finally {

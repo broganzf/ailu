@@ -18,6 +18,12 @@
   cursor: pointer;
   transform: none !important;
   transition: background-color 80ms ease !important;
+  contain: layout style paint;
+}
+.track-row.kb-focused {
+  background-color: var(--md-sys-color-surface-container-high, rgba(255, 255, 255, 0.12)) !important;
+  outline: 2px solid var(--md-sys-color-primary, #a8c7fa);
+  outline-offset: -2px;
 }
 body.classic-track-rows .track-row {
   border-radius: 20px !important;

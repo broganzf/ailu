@@ -9,6 +9,8 @@ let isConnected = false;
 let isEnabled = true;
 let lastTrackInfo = null;
 let reconnectTimer = null;
+let destroyTimer = null;
+let manualReconnectTimer = null;
 let isDestroying = false;
 
 function initRPC() {
@@ -61,15 +63,23 @@ function _setActivity(trackInfo) {
     details: cleanTitle,
     state: showArtistStatus ? cleanArtist : (`by ${trackInfo.artist || 'Unknown Artist'}`).substring(0, 128).padEnd(2, ' '),
     timestamps: { start: startEpoch },
-    assets: { large_image: trackInfo.thumbnail || undefined },
+    assets: {
+      large_image: trackInfo.thumbnail || undefined,
+      large_text: cleanTitle,
+      small_image: 'ailu',
+      small_text: 'Ailu Audio Suite'
+    },
     instance: false,
   };
   if (trackInfo.duration && trackInfo.duration > 0) {
     baseActivity.timestamps.end = startEpoch + Math.floor(trackInfo.duration);
   }
+  const buttons = [];
   if (trackInfo.url && typeof trackInfo.url === 'string' && trackInfo.url.startsWith('https://') && trackInfo.url.length <= 512) {
-    baseActivity.buttons = [{ label: 'Listen', url: trackInfo.url }];
+    buttons.push({ label: 'Listen Along', url: trackInfo.url });
   }
+  buttons.push({ label: 'Get Ailu', url: 'https://t.me/getailu' });
+  baseActivity.buttons = buttons.slice(0, 2);
   const primaryActivity = showArtistStatus
     ? Object.assign({}, baseActivity, { status_display_type: 1 })
     : baseActivity;
@@ -135,6 +145,14 @@ function destroyRPC() {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
+  if (manualReconnectTimer) {
+    clearTimeout(manualReconnectTimer);
+    manualReconnectTimer = null;
+  }
+  if (destroyTimer) {
+    clearTimeout(destroyTimer);
+    destroyTimer = null;
+  }
   if (rpcClient) {
     try {
       rpcClient.destroy().catch(() => {});
@@ -142,12 +160,21 @@ function destroyRPC() {
     rpcClient = null;
   }
   isConnected = false;
-  setTimeout(() => { isDestroying = false; }, 500);
+  destroyTimer = setTimeout(() => {
+    destroyTimer = null;
+    isDestroying = false;
+  }, 500);
 }
 
 function reconnectRPC() {
   destroyRPC();
-  setTimeout(() => initRPC(), 600);
+  if (manualReconnectTimer) {
+    clearTimeout(manualReconnectTimer);
+  }
+  manualReconnectTimer = setTimeout(() => {
+    manualReconnectTimer = null;
+    initRPC();
+  }, 600);
 }
 
 module.exports = {

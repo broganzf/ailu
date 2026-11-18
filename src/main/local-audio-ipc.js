@@ -1,4 +1,4 @@
-const { BrowserWindow, dialog, ipcMain, app } = require('electron');
+const { dialog, ipcMain, app } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const url = require('url');
@@ -6,7 +6,32 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { LIBRARY_DIR } = require('../shared/platform');
 
-function registerLocalAudioIPC({ getMainWindow, THUMBNAILS_DIR }) {
+const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.flac', '.wav', '.ogg', '.oga', '.m4a', '.aac', '.opus', '.wma', '.webm', '.weba']);
+
+function detectImageExtension(buf) {
+  if (Buffer.isBuffer(buf) && buf.length >= 12) {
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+      return '.png';
+    }
+    if (
+      buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
+      buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+    ) {
+      return '.webp';
+    }
+  }
+  return '.jpg';
+}
+
+function findExistingCover(coversDir, fileHash) {
+  for (const ext of ['.jpg', '.png', '.webp']) {
+    const candidate = path.join(coversDir, fileHash + ext);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function registerLocalAudioIPC({ getMainWindow }) {
       ipcMain.handle('import-audio-files', async () => {
         const r = await dialog.showOpenDialog((typeof getMainWindow === "function" ? getMainWindow() : null), { properties: ['openFile', 'multiSelections', 'openDirectory'], filters: [{ name: 'Audio', extensions: ['mp3','wav','flac','opus','ogg','oga','m4a','aac','webm','weba'] }] });
         if (r.canceled) return [];
@@ -27,7 +52,8 @@ function registerLocalAudioIPC({ getMainWindow, THUMBNAILS_DIR }) {
         const out = [];
         for (const src of sources) {
           const st = fs.statSync(src), ext = path.extname(src).slice(1).toLowerCase();
-          const id = 'local_' + crypto.createHash('sha1').update(path.basename(src) + st.size).digest('hex').slice(0, 12);
+          const normSrc = path.resolve(src);
+          const id = 'local_' + crypto.createHash('sha1').update(`${normSrc}:${st.size}:${Math.floor(st.mtimeMs)}`).digest('hex').slice(0, 12);
           const file = `${id}.${ext}`;
           if (!fs.existsSync(path.join(LIBRARY_DIR, file))) await fs.promises.copyFile(src, path.join(LIBRARY_DIR, file));
           out.push({ id, file, ext, name: path.basename(src, path.extname(src)) });
@@ -37,11 +63,23 @@ function registerLocalAudioIPC({ getMainWindow, THUMBNAILS_DIR }) {
 
       async function extractLocalTrackMetadata(filePath) {
         if (!filePath || typeof filePath !== 'string') return null;
+        if (filePath.startsWith('\\\\') || filePath.includes('\0')) return null;
+        const resolvedPath = path.resolve(filePath);
+        let st;
+        try {
+          st = fs.statSync(resolvedPath);
+          if (!st.isFile()) return null;
+        } catch (_) {
+          return null;
+        }
         const coversDir = path.join(app.getPath('userData'), 'local-covers');
         fs.mkdirSync(coversDir, { recursive: true });
 
-        const fileHash = crypto.createHash('md5').update(filePath).digest('hex');
-        const coverOut = path.join(coversDir, fileHash + '.jpg');
+        const fileHash = crypto.createHash('md5')
+          .update(`${resolvedPath}:${st.size}:${Math.floor(st.mtimeMs)}`)
+          .digest('hex');
+        const idHash = crypto.createHash('md5').update(resolvedPath).digest('hex');
+        let coverOut = findExistingCover(coversDir, fileHash) || path.join(coversDir, fileHash + '.jpg');
 
         let title = '';
         let artist = '';
@@ -143,6 +181,7 @@ function registerLocalAudioIPC({ getMainWindow, THUMBNAILS_DIR }) {
                   if (p < frameData.length) {
                     const imgBuf = frameData.subarray(p);
                     if (imgBuf.length > 32) {
+                      coverOut = path.join(coversDir, fileHash + detectImageExtension(imgBuf));
                       fs.writeFileSync(coverOut, imgBuf);
                     }
                   }
@@ -213,7 +252,9 @@ function registerLocalAudioIPC({ getMainWindow, THUMBNAILS_DIR }) {
                   const picLen = pBuf.readUInt32BE(pPos);
                   pPos += 4;
                   if (picLen > 0 && pPos + picLen <= pBuf.length) {
-                    fs.writeFileSync(coverOut, pBuf.subarray(pPos, pPos + picLen));
+                    const imgBuf = pBuf.subarray(pPos, pPos + picLen);
+                    coverOut = path.join(coversDir, fileHash + detectImageExtension(imgBuf));
+                    fs.writeFileSync(coverOut, imgBuf);
                   }
                 } catch (e) {}
               }
@@ -336,14 +377,14 @@ function registerLocalAudioIPC({ getMainWindow, THUMBNAILS_DIR }) {
         }
 
         return {
-          id: 'local_' + fileHash,
+          id: 'local_' + idHash,
           title,
           artist: artist || 'Unknown Artist',
           album: album || '',
           trackNumber: trackNum || 0,
           duration: Math.round(duration || 0),
-          path: filePath,
-          url: url.pathToFileURL(filePath).toString(),
+          path: resolvedPath,
+          url: url.pathToFileURL(resolvedPath).toString(),
           thumbnail: fs.existsSync(coverOut) ? url.pathToFileURL(coverOut).toString() : '',
           cover: fs.existsSync(coverOut) ? url.pathToFileURL(coverOut).toString() : '',
           platform: 'local'
@@ -408,8 +449,11 @@ function registerLocalAudioIPC({ getMainWindow, THUMBNAILS_DIR }) {
       ipcMain.handle('rescan-local-metadata', async (event, paths) => {
         if (!Array.isArray(paths)) return [];
         const tracks = [];
-        for (const fp of paths) {
+        for (const fp of paths.slice(0, 500)) {
           if (!fp || typeof fp !== 'string') continue;
+          if (fp.startsWith('\\\\') || fp.includes('\0')) continue;
+          const ext = path.extname(fp).toLowerCase();
+          if (!ALLOWED_AUDIO_EXTS.has(ext)) continue;
           try {
             if (fs.existsSync(fp)) {
               const meta = await extractLocalTrackMetadata(fp);

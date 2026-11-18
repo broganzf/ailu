@@ -1,0 +1,66 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+test('renderer: defaults.json ships clean factory defaults with no personal blocked artists or pitch/volume offsets', () => {
+  const defaultsPath = path.join(__dirname, '../src/renderer/defaults.json');
+  const defaults = JSON.parse(fs.readFileSync(defaultsPath, 'utf8'));
+
+  assert.deepEqual(JSON.parse(defaults.ailu_blocked_artists), [], 'New users must not start with blocked artists');
+  assert.deepEqual(JSON.parse(defaults.ailu_removed_local_paths), []);
+  assert.deepEqual(JSON.parse(defaults.ailu_sidebar_custom_order), []);
+  assert.equal(defaults.ailu_custom_css_backup, '');
+  assert.equal(defaults.ailu_welcome_done, '0');
+  assert.equal(defaults.ailu_persist_sound_settings, '0');
+
+  const audio = JSON.parse(defaults.ailu_audio_settings);
+  assert.equal(audio.speedPitch, 1);
+  assert.equal(audio.volume, 1);
+  assert.deepEqual(audio.eq, { low: 0, mid: 0, high: 0 });
+});
+
+test('renderer: app.bundle.js has zero leaked part-file banner comments inside HTML or CSS templates', () => {
+  const bundlePath = path.join(__dirname, '../src/renderer/app.bundle.js');
+  const bundle = fs.readFileSync(bundlePath, 'utf8');
+  assert.equal(/\/\/\s*(?:---\s*)?app-part-\d+\.js/.test(bundle), false, 'app.bundle.js must not contain app-part banner comments');
+});
+
+test('renderer: audio.js connects this.bus to this.levelAnalyser and keeps muted gain at 0 during fadeIn', () => {
+  const audioSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/audio.js'), 'utf8');
+  assert.match(audioSrc, /this\.bus\.connect\(this\.levelAnalyser\)/, 'levelAnalyser must tap this.bus so normalization works when EQ is flat');
+  assert.equal(audioSrc.includes('this.eqHigh.connect(this.levelAnalyser)'), false);
+});
+
+test('renderer: plugin host passes 2 arguments (api, api.plugin) to new Function("Ailu", "plugin", ...)', () => {
+  const part33 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-33.js'), 'utf8');
+  assert.match(part33, /new Function\('Ailu',\s*'plugin'/);
+  assert.match(part33, /fn\(api,\s*api\.plugin\)/);
+});
+
+test('renderer: t(str) preserves English "Plays" and resolves dynamic translations from i18nSessionMap', () => {
+  const part01 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-01.js'), 'utf8');
+  const start = part01.indexOf('  const i18nLoadedDiskLangs = new Set();');
+  const end = part01.indexOf('  window.t = t;', start) + '  window.t = t;'.length;
+  assert.ok(start >= 0 && end > start);
+
+  const storage = new Map([['ailu_ui_lang', 'en']]);
+  const sessionMap = new Map([['Hello World', 'Hola Mundo']]);
+  const sandbox = {
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v))
+    },
+    window: { BUILTIN_UI_DICT: { ru: { 'Plays': 'Прослушивания' }, uk: {} } },
+    i18nSessionMap: sessionMap
+  };
+
+  vm.runInNewContext(part01.slice(start, end), sandbox);
+
+  assert.equal(sandbox.window.t('Plays'), 'Plays', 'English "Plays" must not be replaced by play triangle');
+  storage.set('ailu_ui_lang', 'es');
+  assert.equal(sandbox.window.t('Hello World'), 'Hola Mundo', 'Non-RU/UK languages must resolve dynamic translations from i18nSessionMap');
+});

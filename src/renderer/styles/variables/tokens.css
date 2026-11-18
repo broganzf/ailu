@@ -37,6 +37,18 @@
   --mesh-blur: 0px;
   --ui-alpha: 100%;
   --text-alpha: 100%;
+
+  /* Ailu Signature Glass & Brand Tokens */
+  --ailu-glass-blur: blur(35px) saturate(190%);
+  --ailu-glass-bg: rgba(20, 20, 24, 0.72);
+  --ailu-glass-panel: rgba(28, 28, 34, 0.62);
+  --ailu-glass-card: rgba(255, 255, 255, 0.05);
+  --ailu-glass-border: rgba(255, 255, 255, 0.10);
+  --ailu-glass-specular: inset 0 0.5px 0 0 rgba(255, 255, 255, 0.28);
+  --ailu-brand-purple: #9E6BFF;
+  --ailu-brand-pink: #F48FB1;
+  --ailu-brand-lavender: #D7C2FF;
+  --ailu-brand-glow: rgba(158, 107, 255, 0.35);
   --md-sys-color-background-solid: #121214;
   --md-sys-color-background: color-mix(in srgb, #121214 var(--ui-alpha), transparent);
   --md-sys-color-surface-solid: #121214;

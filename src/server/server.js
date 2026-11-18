@@ -5,25 +5,22 @@ const keepAliveHttpsAgent = new https.Agent({
   keepAliveMsecs: 30000,
   maxSockets: 32,
   maxFreeSockets: 10,
+  scheduling: 'lifo',
+  timeout: 55000,
   family: 4
 });
-const url = require('url');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn } = require("child_process");
-const { StringDecoder } = require("string_decoder");
-const dns = require('dns');
 const net = require('net');
 
-const os = require('os');
 const PORT = 38472;
 let ACTIVE_PORT = PORT;
-const { DATA_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH, LIBRARY_DIR, LIBRARY_PATH, ytDlpCommand, resolveDownloadDir, defaultDownloadDir, resolveBinary, clearBinaryCache, cookieJarHasYtLogin } = require('../shared/platform');
+const { DATA_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH, LIBRARY_DIR, LIBRARY_PATH, ytDlpCommand, resolveDownloadDir, defaultDownloadDir, resolveBinary, clearBinaryCache } = require('../shared/platform');
 const artistController = require("./controllers/artist.controller");
 const streamController = require("./controllers/stream.controller");
-const { streamUrlCache, streamInfoInflight, evictStreamCache, verifyStreamPlayable, isStreamCacheExpired, fetchDirectYoutubeStreamServer, resolveScTranscodingServer, fetchDirectSoundCloudStreamServer, getYtVisitorData, refreshSoundCloudClientId, refreshServerScClientId, scoreImportedCandidate, makeCleanSearchQuery, handleStreamInfo } = streamController;
-const { artistCache, upgradeArtworkUrl, fetchArtistInfo } = artistController;
+const { streamUrlCache, streamInfoInflight, evictStreamCache, fetchDirectYoutubeStreamServer, fetchDirectSoundCloudStreamServer, warmStreamingCredentialsAndSockets, isInteractiveResolveActive, refreshSoundCloudClientId, refreshServerScClientId, scoreImportedCandidate, handleStreamInfo } = streamController;
+const { upgradeArtworkUrl, fetchArtistInfo } = artistController;
 const YT_COOKIES_FILE = path.join(DATA_DIR, 'yt-cookies.txt');
 const DEFAULTS_FILE = path.join(__dirname, '../renderer/defaults.json');
 
@@ -49,28 +46,6 @@ try {
   }
 } catch (_) {}
 
-const I18N_FIX = {
-  ru: {
-    'About': 'О приложении',
-    'About the artist': 'Об исполнителе',
-    'Follow': 'Подписаться',
-    'Following': 'Вы подписаны',
-    'Word': 'Слово',
-    'Line': 'Строка',
-    'Default output': 'Устройство по умолчанию',
-    'No local tracks in library yet.': 'В библиотеке пока нет локальных треков.',
-    'Add files': 'Добавить файлы'
-  }
-};
-
-function i18nValueBroken(key, value) {
-  if (typeof value !== 'string') return true;
-  const v = value.trim();
-  if (!v) return true;
-  if (v.indexOf(String.fromCharCode(0xFFFD)) !== -1) return true;
-  if (/https?:\/\/|linux\.do/i.test(v)) return true;
-  return false;
-}
 const logger = require('../shared/logger');
 const { getSystemAudioOutputInfo } = require('../shared/audio-output');
 
@@ -130,13 +105,7 @@ function boundMap(map, maxSize = 35) {
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const {
-  SAFE_MEDIA_URL,
   isSafeMediaUrl,
-  ipv4IsPrivate,
-  isPrivateIp,
-  normalizeNumericHost,
-  isPrivateHost,
-  parseByteRange,
   parseRequestUrl
 } = require("./utils/network");
 
@@ -161,15 +130,24 @@ if (!fs.existsSync(LYRICS_DIR)) fs.mkdirSync(LYRICS_DIR, { recursive: true });
 if (!fs.existsSync(THUMBNAILS_DIR)) fs.mkdirSync(THUMBNAILS_DIR, { recursive: true });
 if (!fs.existsSync(LIBRARY_DIR)) fs.mkdirSync(LIBRARY_DIR, { recursive: true });
 
+const trackUtils = require('./controllers/track-utils');
+const {
+  parseDurationSeconds,
+  isSpamOrUnofficial,
+  safeJsonParse,
+  getTrackNormalizedKey
+} = trackUtils;
+
 const storageCacheController = require('./controllers/storage-cache.controller');
 const {
-  getTrackMetadataIndex,
-  getLibraryIndex,
   trackMetadataIndex,
   libraryIndex,
   getMetaCacheId,
   saveTrackSource,
   getSavedTrackSource,
+  hydrateSavedIdsOnTracks,
+  enqueueShadowIdHydration,
+  setShadowInteractiveCheck,
   deleteSavedTrackSource,
   saveTrackMetadata,
   saveLibraryIndex,
@@ -180,18 +158,12 @@ const {
   cleanTrackId,
   findCachedFile,
   findCachedFileByMeta,
-  pruneDiskCache,
   searchCache,
-  streamCache,
-  urlCache,
-  lyricsCache,
   vibeCache,
   ytArtistCache,
-  scClientCache,
   downloadingSet,
   prefetchingSet,
   downloadInFlight,
-  cacheMaintenanceTimer,
   sseClients,
   currentAppState,
   YT_PLAYER_CLIENTS,
@@ -203,27 +175,16 @@ storageCacheController.initStorageCacheController({
   DATA_DIR,
   CACHE_DIR,
   METADATA_PATH,
-  LIBRARY_DIR
+  LIBRARY_DIR,
+  LIBRARY_INDEX_PATH: LIBRARY_PATH,
+  getTrackNormalizedKey
 });
-
-const trackUtils = require('./controllers/track-utils');
-const {
-  parseDurationSeconds,
-  isSpamOrUnofficial,
-  safeJsonParse,
-  getTitleOnlyKey,
-  getTrackNormalizedKey,
-  getCoreTitleRoot,
-  getNormalizedPrimaryArtist,
-  isDuplicateOrVariantTrack
-} = trackUtils;
+setShadowInteractiveCheck(isInteractiveResolveActive);
 
 const YTM_CLIENT_VERSION = '1.20250101.01.00';
 
 const {
-  normalizeTrack,
-  normalizeArtistName,
-  trackFingerprint
+  normalizeArtistName
 } = require("./utils/sanitizers");
 const { cleanSearchResults } = require("./utils/search-cleanup");
 
@@ -243,7 +204,6 @@ function normalizeSoundCloudUrl(rawUrl) {
 const youtubeDirectController = require('./controllers/youtube-direct.controller');
 const {
   extractYtIdFromAny,
-  searchSoundcloud,
   httpGetJson,
   isTextExplicit,
   directYoutubeSearch,
@@ -275,18 +235,7 @@ youtubeDirectController.initYoutubeDirectController({
 // Vibe track recommendation services extracted to controllers/vibe.controller.js
 const vibeController = require("./controllers/vibe.controller");
 const {
-  buildDiscoveryQueries,
-  scoreDiscoveryCandidate,
-  dzArtistId,
-  dzRelatedTracks,
-  dzRadioTracks,
-  ytmNextRequest,
-  ytMixTracks,
-  gatherCandidates,
-  rankCandidates,
   resolveCandidate,
-  pickWeightedSeeds,
-  recommendVibeTracks,
   handleVibeRecommendations
 } = vibeController;
 
@@ -295,7 +244,6 @@ const mediaCacheController = require('./controllers/media-cache.controller');
 const {
   lookupCoverArt,
   imageContentType,
-  cacheThumbnailToDisk,
   cacheResolvedStreamToDisk,
   downloadTrackToDisk,
   prefetchTrack
@@ -316,7 +264,7 @@ mediaCacheController.initMediaCacheController({
   YT_EXTRACTOR_ARGS,
   YT_PLAYER_CLIENTS,
   getMetaCacheId,
-  googleVideoUserAgent: (parsed) => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  googleVideoUserAgent: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   ytDlpCommand,
   logger,
   bgYtDlp,
@@ -329,22 +277,24 @@ mediaCacheController.initMediaCacheController({
   fetchDirectYoutubeStreamServer,
   ACTIVE_PORT: PORT,
   PORT,
+  getActivePort: () => ACTIVE_PORT,
+  getSavedTrackSource,
   cacheSet
 });
 // Search services extracted to controllers/search.controller.js
 const searchController = require("./controllers/search.controller");
 const {
-  ytmSearchRequest,
   parseYtmDuration,
-  parseYtmSongs,
   searchYtmTracks,
+  ytmusicPlaylistSearch,
   cleanTitleForMatching,
-  fetchDeezerExplicitTitles,
   fetchSoundCloudSearch,
-  fetchMetadataSearchFallback,
   ytmusicSearch,
-  fetchAiluLibraryPool,
-  handleSearch
+  handleSearch,
+  handleSearchSuggest,
+  handleArtistSearch,
+  handleLyricsSnippetSearch,
+  handleResolveSearchUrl
 } = searchController;
 
 
@@ -357,11 +307,7 @@ const {
   fetchDeezerChart,
   checkNetConnectivity,
   fetchYoutubeAccountProfileFromCookies,
-  ytmBrowseRequest,
-  parseYtmChartItems,
   fetchYtmCountryChart,
-  resolveChartTrackPairs,
-  fetchKworbChart,
   fetchLastFmCountryChart,
   fetchYandexRussiaChart
 } = chartsController;
@@ -379,25 +325,16 @@ const {
 // Audio proxy and Google Video chunked proxy extracted to controllers/audio-proxy.controller.js
 const audioProxyController = require("./controllers/audio-proxy.controller");
 const {
-  googleVideoUserAgent,
-  handleGoogleVideoChunkedProxy,
-  handleAudioProxy,
-  gvRedirectCache,
-  GV_UA
+  handleAudioProxy
 } = audioProxyController;
 
 // Download and audio encode services extracted to controllers/download.controller.js
 const downloadController = require("./controllers/download.controller");
 const {
-  defaultDownloadsDir,
   getDownloadsDir,
-  sanitizeFilename,
   AUDIO_EXTENSIONS,
-  buildDownloadsIndex,
   findDownloadedFile,
   findDownloadedFileName,
-  cleanupDownloadArtifacts,
-  downloadCoverTemp,
   handleDownload,
   handleTmpFile,
   handleEncode
@@ -410,12 +347,17 @@ const SERVER_TOKEN = crypto.randomBytes(24).toString('hex');
 
 const TOKEN_PROTECTED_ROUTES = new Set([
   '/api/save-track-source',
+  '/api/default-settings',
   '/api/save-default-settings',
   '/api/state',
   '/api/translate',
   '/api/i18n-batch',
   '/api/vibe',
   '/api/search',
+  '/api/search/suggest',
+  '/api/search/artists',
+  '/api/search/lyrics',
+  '/api/search/resolve-url',
   '/api/artist',
   '/api/lyrics',
   '/api/download',
@@ -444,7 +386,20 @@ const TOKEN_PROTECTED_ROUTES = new Set([
   '/api/yandex-import',
   '/api/tiktok-import',
   '/api/vk-import',
-  '/api/check-playlist-unavailable'
+  '/api/check-playlist-unavailable',
+  '/api/youtube-account-info',
+  '/api/proxy-config',
+  '/api/proxy-test',
+  '/api/playlist-import',
+  '/api/apple-import',
+  '/api/playlists/search',
+  '/api/lastfm/auth',
+  '/api/lastfm/token',
+  '/api/lastfm/session',
+  '/api/lastfm/mobile-session',
+  '/api/lastfm/scrobble',
+  '/api/lastfm/nowplaying',
+  '/api/lastfm/now-playing'
 ]);
 
 function getServerToken() {
@@ -471,7 +426,6 @@ const { handleSpotifyImport } = spotifyImportController;
 
 const smartParserController = require('./controllers/smart-parser.controller');
 const {
-  BRAND_ICON_COLORS,
   handleBrandIcon,
   fetchHtmlWithRedirects,
   parseSmartArtistAndTitle
@@ -484,19 +438,14 @@ smartParserController.initSmartParser({
   keepAliveHttpsAgent
 });
 const playlistController = require("./controllers/playlist.controller");
-const { fetchYoutubePlaylistDirect, handlePlaylistImport } = playlistController;
+const { handlePlaylistImport } = playlistController;
 
 // TikTok import handler extracted to controllers/tiktok.controller.js
 // VK import helpers and handler extracted to controllers/vk.controller.js
 const spotifyAuthController = require('./controllers/spotify-auth.controller');
 const {
   loadSpotifyAuth,
-  saveSpotifyAuth,
-  clearStoredSpotifyAuth,
-  getSpotifyAccessToken,
   spotifyGetWithRetry,
-  getSpotifyAuth,
-  getSpotifyAuthError,
   handleSpotifyAuthRoute
 } = spotifyAuthController;
 
@@ -514,11 +463,11 @@ const {
   fetchLrcLib,
   fetchGeniusLyrics,
   fetchNetEaseWords,
+  fetchAggregatedLyricWords,
   fetchKugouLyrics,
   fetchMusixmatchLyrics,
   fetchNeteaseLyrics,
   parseYrc,
-  isLyricsExplicit,
   handleLyrics,
   handleSaveCustomLyrics,
   decodeUtf8Chunks,
@@ -534,12 +483,12 @@ lyricsController.initLyricsController({
 const metadataController = require('./controllers/metadata.controller');
 const {
   fetchItunesJson,
+  fetchTrackMetaBrief,
   fetchTrackCoverUrl,
   fetchTrackCredits,
   handleAlbumSearch,
   handlePlaylistSearch,
-  handleAlbumTracks,
-  getAlbumCache
+  handleAlbumTracks
 } = metadataController;
 
 metadataController.initMetadataController({
@@ -551,15 +500,14 @@ metadataController.initMetadataController({
   spotifyGetWithRetry,
   loadSpotifyAuth,
   getSpotifyAuth: () => spotifyAuthController.getSpotifyAuth(),
-  searchYtmTracks
+  searchYtmTracks,
+  ytmusicPlaylistSearch
 });
 
 const i18nController = require('./controllers/i18n.controller');
 const {
   handleTranslateRequest,
-  handleI18nBatch,
-  callDeepLTranslate,
-  handleTranslate
+  handleI18nBatch
 } = i18nController;
 
 i18nController.initI18nController({
@@ -588,15 +536,15 @@ discoveryController.initDiscoveryController({
   isTextExplicit,
   resolveCandidate,
   httpGetJson,
-  ytmusicSearch
+  ytmusicSearch,
+  hydrateSavedIdsOnTracks,
+  enqueueShadowIdHydration
 });
 
 const vkController = require('./controllers/vk.controller');
 const {
   handleVkImport,
-  decodeHtmlEntities,
-  parseVkImportText,
-  enrichVkTracks
+  decodeHtmlEntities
 } = vkController;
 
 vkController.initVkController({
@@ -622,13 +570,7 @@ tiktokController.initTikTokController({
 const yandexController = require('./controllers/yandex.controller');
 const {
   handleYandexImport,
-  parseYandexLink,
-  yandexRequest,
-  fetchYandexTracksByIds,
-  yandexCoverUrl,
-  normalizeYandexTrack,
-  YANDEX_API,
-  YANDEX_HEADERS
+  normalizeYandexTrack
 } = yandexController;
 
 yandexController.initYandexController({
@@ -649,7 +591,8 @@ chartsController.initChartsController({
   serverActiveProxy,
   keepAliveHttpsAgent,
   parseYtmDuration,
-  YTM_CLIENT_VERSION
+  YTM_CLIENT_VERSION,
+  saveTrackSource
 });
 
 const appleController = require('./controllers/apple.controller');
@@ -678,7 +621,8 @@ downloadController.initDownloadController({
   resolveBinary,
   normalizeSoundCloudUrl,
   findCachedFile,
-  YT_EXTRACTOR_ARGS
+  YT_EXTRACTOR_ARGS,
+  THUMBNAILS_DIR
 });
 audioProxyController.initAudioProxyController({
   logger,
@@ -702,7 +646,9 @@ artistController.initArtistController({
   fetchSoundCloudSearch,
   refreshSoundCloudClientId,
   parseSmartArtistAndTitle,
-  normalizeSoundCloudUrl
+  normalizeSoundCloudUrl,
+  hydrateSavedIdsOnTracks,
+  enqueueShadowIdHydration
 });
 vibeController.initVibeController({
   fetch,
@@ -714,7 +660,8 @@ vibeController.initVibeController({
   recentlyRecommendedKeys,
   boundMap,
   vibeCache,
-  parseYtmDuration
+  parseYtmDuration,
+  saveTrackSource
 });
 searchController.initSearchController({
   logger,
@@ -732,7 +679,8 @@ searchController.initSearchController({
   findCachedFile,
   prefetchTrack,
   keepAliveHttpsAgent,
-  ytArtistCache
+  ytArtistCache,
+  fetchYoutubePlaylistDirect: playlistController.fetchYoutubePlaylistDirect
 });
 localMediaController.initLocalMediaController({
   cleanTrackId,
@@ -773,21 +721,22 @@ streamController.initStreamController({
   downloadTrackToDisk,
   isSafeMediaUrl,
   ytmusicSearch,
-  PORT
+  PORT,
+  gvRedirectCache: audioProxyController.gvRedirectCache,
+  rememberYtContentLength
 });
 appleController.initAppleController({
   fetchItunesJson,
   fetchHtmlWithRedirects
 });
 
-let i18nJobRunning = false;
 const activeRequests = new Map();
 let activeReqSeq = 0;
 const LONG_LIVED_ROUTES = new Set([
   '/api/audio-proxy', '/api/lyrics-stream', '/api/local-track', '/api/downloaded-track',
   '/api/library-file', '/api/download', '/api/encode',
-  '/api/playlist-import', '/api/spotify-import', '/api/apple-import', '/api/yandex-import',
-  '/api/tiktok-import', '/api/vk-import'
+  '/api/playlist-import', '/api/spotify-import', '/api/spotify-library', '/api/spotify-library-sync', '/api/apple-import', '/api/yandex-import',
+  '/api/tiktok-import', '/api/vk-import', '/api/i18n-batch'
 ]);
 setInterval(() => {
   try {
@@ -878,6 +827,7 @@ mediaRoutesController.initMediaRoutesController({
   handleAudioProxy,
   handleSaveCustomLyrics,
   fetchNetEaseWords,
+  fetchAggregatedLyricWords,
   handleLyrics
 });
 
@@ -892,6 +842,7 @@ discoveryMediaRoutesController.initDiscoveryMediaRoutesController({
   handlePlaylistImport,
   handleTikTokImport,
   handleVkImport,
+  fetchTrackMetaBrief,
   fetchTrackCoverUrl,
   fetchTrackCredits,
   handleAlbumSearch,
@@ -900,6 +851,10 @@ discoveryMediaRoutesController.initDiscoveryMediaRoutesController({
   handleHotPicks,
   handleSpotifyAuthRoute,
   handleSearch,
+  handleSearchSuggest,
+  handleArtistSearch,
+  handleLyricsSnippetSearch,
+  handleResolveSearchUrl,
   handleVibeRecommendations,
   checkNetConnectivity,
   handleTrending,
@@ -945,13 +900,9 @@ const server = http.createServer((req, res) => {
   });
 });
 async function requestHandler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-
   const requestOrigin = req.headers.origin;
+  let originAllowed = !requestOrigin;
   if (requestOrigin && requestOrigin !== 'null') {
-    let originAllowed = false;
     try {
       const originUrl = new URL(requestOrigin);
       originAllowed = originUrl.protocol === 'file:' || originUrl.hostname === '127.0.0.1' || originUrl.hostname === 'localhost' || originUrl.hostname === '::1';
@@ -970,6 +921,12 @@ async function requestHandler(req, res) {
     return res.end(JSON.stringify({ success: false, error: 'forbidden' }));
   }
 
+  if (originAllowed) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     return res.end();
@@ -978,11 +935,20 @@ async function requestHandler(req, res) {
   const parsedUrl = parseRequestUrl(req.url);
   const pathname = parsedUrl.pathname;
 
-  if (pathname.startsWith('/api/lastfm/')) { handleLastFmRoute(req, res, pathname); return; }
+  const isTokenProtected = TOKEN_PROTECTED_ROUTES.has(pathname) || pathname.startsWith('/api/lastfm/');
+  if (isTokenProtected) {
+    if (!tokenMatches(req.headers['x-ailu-token'])) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'forbidden' }));
+    }
+    if (requestOrigin === 'null') {
+      res.setHeader('Access-Control-Allow-Origin', 'null');
+    }
+  }
 
-  if (TOKEN_PROTECTED_ROUTES.has(parsedUrl.pathname) && !tokenMatches(req.headers['x-ailu-token'])) {
-    res.writeHead(403, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, error: 'forbidden' }));
+  if (pathname.startsWith('/api/lastfm/')) {
+    await handleLastFmRoute(req, res, pathname);
+    return;
   }
 
   if (await handleSystemRoute(req, res, parsedUrl)) {
@@ -1013,8 +979,23 @@ async function requestHandler(req, res) {
   res.end('Not found');
 }
 
+function getServerPortFilePath() {
+  return path.join(process.env.AILU_DATA_DIR || DATA_DIR, 'server-port');
+}
+
+function writeServerPortFile(portNum) {
+  try {
+    const portFile = getServerPortFilePath();
+    const dir = path.dirname(portFile);
+    if (dir && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(portFile, String(portNum), { encoding: 'utf8', mode: 0o600 });
+  } catch (_) {}
+}
+
 function startServer(port = PORT) {
-  getYtVisitorData().catch(() => {});
+  if (!process.env.NODE_TEST_CONTEXT && port !== 0) {
+    warmStreamingCredentialsAndSockets().catch(() => {});
+  }
   if (server.listening) {
     const address = server.address();
     return Promise.resolve(address && typeof address === 'object' ? address.port : port);
@@ -1023,8 +1004,9 @@ function startServer(port = PORT) {
     server.listen(port, '127.0.0.1', () => {
       const p = server.address().port;
       ACTIVE_PORT = p;
+      writeServerPortFile(p);
       try { logger.log('info', `server.js build fix9 listening on ${p} (ACTIVE_PORT)`); } catch (_) {}
-      console.log(`devsize internal server running on http://127.0.0.1:${p}`);
+      console.log(`Ailu internal server running on http://127.0.0.1:${p}`);
       require('./tools').updateYtDlpIfManaged().catch(() => {});
       resolve(p);
     }).on('error', (err) => {
@@ -1032,8 +1014,9 @@ function startServer(port = PORT) {
         server.listen(0, '127.0.0.1', () => {
           const p = server.address().port;
           ACTIVE_PORT = p;
+          writeServerPortFile(p);
           try { logger.log('warn', `server.js build fix9: port ${PORT} busy, fallback to ${p}`); } catch (_) {}
-          console.log(`devsize internal server running on fallback port http://127.0.0.1:${p}`);
+          console.log(`Ailu internal server running on fallback port http://127.0.0.1:${p}`);
           require('./tools').updateYtDlpIfManaged().catch(() => {});
           resolve(p);
         });
@@ -1046,16 +1029,26 @@ function startServer(port = PORT) {
 
 function stopServer() {
   try { delete require.cache[require.resolve("./controllers/spotify-auth.controller")]; } catch (_) {}
+  try { require('./utils/stream-head-cache').clearStreamHeadCache(); } catch (_) {}
+  try { fs.rmSync(getServerPortFilePath(), { force: true }); } catch (_) {}
+  for (const client of sseClients) {
+    try { client.end(); } catch (_) {}
+    try { client.destroy(); } catch (_) {}
+  }
+  sseClients.clear();
   if (!server.listening) return Promise.resolve();
   return new Promise((resolve, reject) => {
     server.close((error) => {
       if (error) reject(error);
       else resolve();
     });
+    if (typeof server.closeAllConnections === 'function') {
+      try { server.closeAllConnections(); } catch (_) {}
+    }
   });
 }
 
-module.exports = { startServer, stopServer, PORT, getServerToken, fetchLyricsDirect, fetchLrcLib, fetchGeniusLyrics, fetchNetEaseWords, fetchKugouLyrics, fetchMusixmatchLyrics, fetchNeteaseLyrics, fetchSoundCloudSearch, ytmusicSearch, parseYrc, cleanSearchResults, scoreImportedCandidate, findDownloadedFileName, decodeUtf8Chunks, hasBrokenLyricText };
+module.exports = { startServer, stopServer, PORT, getServerToken, fetchLyricsDirect, fetchLrcLib, fetchGeniusLyrics, fetchNetEaseWords, fetchAggregatedLyricWords, fetchKugouLyrics, fetchMusixmatchLyrics, fetchNeteaseLyrics, fetchSoundCloudSearch, ytmusicSearch, parseYrc, cleanSearchResults, scoreImportedCandidate, findDownloadedFileName, decodeUtf8Chunks, hasBrokenLyricText };
 
 if (require.main === module) {
   startServer();

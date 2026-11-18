@@ -10,17 +10,12 @@ const { StringDecoder } = require('string_decoder');
 
 let keepAliveHttpsAgent = null;
 let stripYoutubeTopic = (s) => s;
-let parseDurationSeconds = (s) => 0;
+let parseDurationSeconds = () => 0;
 let isSpamOrUnofficial = () => false;
 let findCachedFile = async () => null;
-let checkProxyAlive = async () => false;
 let getServerActiveProxy = () => '';
-let lastGoodYtClient = null;
-let YT_PLAYER_CLIENTS = ['default', 'android_vr'];
-let YT_EXTRACTOR_ARGS = '';
 let YT_COOKIES_FILE = '';
 let hasYtLoginCookies = () => false;
-let bgYtDlp = (fn) => fn();
 let DATA_DIR = '';
 let logger = console;
 let clearBinaryCache = () => {};
@@ -30,20 +25,45 @@ let searchCache = new Map();
 let normalizeSoundCloudUrl = (u) => u;
 let isLyricsExplicit = () => false;
 
+function redactProxyCredentials(str) {
+  return String(str || '').replace(/([a-z0-9+.-]+:\/\/)([^/@\s]+@)/gi, '$1[REDACTED]@');
+}
+
+function sweepStaleCookieJars(dir) {
+  if (!dir) return;
+  try {
+    if (!fs.existsSync(dir)) return;
+    const now = Date.now();
+    const files = fs.readdirSync(dir);
+    for (const file of files) {
+      if (file.startsWith('.yt-cookies-') && file.endsWith('.tmp')) {
+        const fullPath = path.join(dir, file);
+        try {
+          const stat = fs.statSync(fullPath);
+          if (now - stat.mtimeMs > 10 * 60 * 1000) {
+            fs.unlinkSync(fullPath);
+          }
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+}
+
+sweepStaleCookieJars(process.env.AILU_DATA_DIR || path.join(os.homedir(), '.ailu'));
+
 function initYoutubeDirectController(deps) {
   if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
   if (deps.stripYoutubeTopic) stripYoutubeTopic = deps.stripYoutubeTopic;
   if (deps.parseDurationSeconds) parseDurationSeconds = deps.parseDurationSeconds;
   if (deps.isSpamOrUnofficial) isSpamOrUnofficial = deps.isSpamOrUnofficial;
   if (deps.findCachedFile) findCachedFile = deps.findCachedFile;
-  if (deps.checkProxyAlive) checkProxyAlive = deps.checkProxyAlive;
   if (deps.getServerActiveProxy) getServerActiveProxy = deps.getServerActiveProxy;
-  if (deps.YT_PLAYER_CLIENTS) YT_PLAYER_CLIENTS = deps.YT_PLAYER_CLIENTS;
-  if (deps.YT_EXTRACTOR_ARGS) YT_EXTRACTOR_ARGS = deps.YT_EXTRACTOR_ARGS;
   if (deps.YT_COOKIES_FILE) YT_COOKIES_FILE = deps.YT_COOKIES_FILE;
   if (deps.hasYtLoginCookies) hasYtLoginCookies = deps.hasYtLoginCookies;
-  if (deps.bgYtDlp) bgYtDlp = deps.bgYtDlp;
-  if (deps.DATA_DIR) DATA_DIR = deps.DATA_DIR;
+  if (deps.DATA_DIR) {
+    DATA_DIR = deps.DATA_DIR;
+    sweepStaleCookieJars(DATA_DIR);
+  }
   if (deps.logger) logger = deps.logger;
   if (deps.clearBinaryCache) clearBinaryCache = deps.clearBinaryCache;
   if (deps.resolveBinary) resolveBinary = deps.resolveBinary;
@@ -71,12 +91,12 @@ async function searchSoundcloud(query, limit = 14) {
 
   const searchPromise = (async () => {
     const args = [
-      `scsearch${limit}:${query}`,
       '--dump-single-json',
       '--flat-playlist',
       '--skip-download',
       '--no-warnings',
-      '--no-check-certificates'
+      '--',
+      `scsearch${limit}:${query}`
     ];
     try {
       const raw = await executeYtDlp(args, 18000);
@@ -164,16 +184,14 @@ async function httpGetJson(url, timeoutMs = 6000, extraHeaders = {}) {
   });
 }
 
-const dzArtistIdCache = new Map();
-
-
 function isTextExplicit(text) {
   if (!text) return false;
   return /\bexplicit\b|\[e\]|\(e\)|\[explicit\]|\(explicit\)|\b18\+\b|\[18\+\]|\(18\+\)|\b\+18\b|\[\+18\]|\(\+18\)|\buncensored\b|\[uncensored\]|\(uncensored\)|\bdirty\b|\[dirty\]|\(dirty\)|без\s+цензуры|нецензурн|\bмат\b/i.test(text) || (typeof isLyricsExplicit === 'function' && isLyricsExplicit(text));
 }
 
-function directYoutubeSearch(query, isMusic = false, limit = 40) {
+function directYoutubeSearch(query, isMusic = false, limit = 40, opts = {}) {
   const filterSpam = !!isMusic;
+  const skipCacheStat = Boolean(opts && opts.skipCacheStat);
   return new Promise((resolve) => {
     const bodyPayload = JSON.stringify({
       context: { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'en', gl: 'US' } },
@@ -225,7 +243,7 @@ function directYoutubeSearch(query, isMusic = false, limit = 40) {
                   continue;
                 }
 
-                const isCached = await findCachedFile(vidId);
+                const isCached = skipCacheStat ? false : await findCachedFile(vidId);
                 const isExplicit = Boolean(
                   (v.badges && v.badges.some(b => {
                     const mb = b.metadataBadgeRenderer;
@@ -286,6 +304,7 @@ function executeYtDlp(args, timeoutMs = 15000, opts = {}) {
       try {
         cookieJarPath = path.join(DATA_DIR, `.yt-cookies-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`);
         fs.copyFileSync(YT_COOKIES_FILE, cookieJarPath);
+        fs.chmodSync(cookieJarPath, 0o600);
         prependFlags.push('--cookies', cookieJarPath);
       } catch (_) {
         prependFlags.push('--cookies', YT_COOKIES_FILE);
@@ -343,21 +362,21 @@ function executeYtDlp(args, timeoutMs = 15000, opts = {}) {
       if (code === 0) {
         resolve(stdout);
       } else {
-        const firstArgs = (args || []).slice(0, 3).join(' ');
-        const errSnippet = String(stderr || `code ${code}`).slice(0, 300);
+        const firstArgs = redactProxyCredentials((args || []).slice(0, 3).join(' '));
+        const errSnippet = redactProxyCredentials(String(stderr || `code ${code}`).slice(0, 300));
         const isWarn = !stderr || /not available|unavailable|private video|timed out/i.test(errSnippet);
         if (!opts.quiet) {
           try { logger.log(isWarn ? 'warn' : 'error', `yt-dlp failed: ${firstArgs} - ${errSnippet}`); } catch (_) {}
         }
-        reject(new Error(stderr || `yt-dlp exited with code ${code}`));
+        reject(new Error(redactProxyCredentials(stderr) || `yt-dlp exited with code ${code}`));
       }
     });
 
     proc.on('error', (err) => {
       cleanupCookieJar();
       if (timer) clearTimeout(timer);
-      const firstArgs = (args || []).slice(0, 3).join(' ');
-      const errSnippet = String(err && err.message ? err.message : err).slice(0, 300);
+      const firstArgs = redactProxyCredentials((args || []).slice(0, 3).join(' '));
+      const errSnippet = redactProxyCredentials(String(err && err.message ? err.message : err).slice(0, 300));
       try { logger.log('error', `yt-dlp spawn error: ${firstArgs} - ${errSnippet}`); } catch (_) {}
       if (err && err.code === 'ENOENT' && !opts.retried) {
         clearBinaryCache();
@@ -370,9 +389,6 @@ function executeYtDlp(args, timeoutMs = 15000, opts = {}) {
     });
   });
 }
-
-const thumbHostFails = new Map();
-
 
 module.exports = {
   initYoutubeDirectController,

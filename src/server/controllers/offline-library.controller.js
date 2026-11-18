@@ -47,7 +47,6 @@ function initLibraryRoutesController(deps) {
 }
 
 async function handleLibraryRoute(req, res, parsedUrl) {
-  const ACTIVE_PORT = getActivePort();
 if (parsedUrl.pathname === '/api/library-add' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });
@@ -129,12 +128,14 @@ if (parsedUrl.pathname === '/api/library') {
         thumbnail: ''
       }));
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(list));
+    res.end(JSON.stringify(list));
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/library-file') {
     const trackId = parsedUrl.query.id || '';
-    return handleLibraryFile(req, res, trackId);
+    await handleLibraryFile(req, res, trackId);
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/library-remove' && req.method === 'POST') {
@@ -152,7 +153,7 @@ if (parsedUrl.pathname === '/api/library-remove' && req.method === 'POST') {
               }
             }
           } catch (e) {}
-          libraryIndex = {};
+          for (const k of Object.keys(libraryIndex)) delete libraryIndex[k];
           saveLibraryIndex();
         } else if (Array.isArray(payload.ids)) {
           for (const id of payload.ids) {
@@ -227,7 +228,8 @@ if (parsedUrl.pathname === '/api/offline-library') {
       }
     } catch (e) {}
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, count: tracks.length, totalBytes, tracks }));
+    res.end(JSON.stringify({ success: true, count: tracks.length, totalBytes, tracks }));
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/track-analysis') {
@@ -253,7 +255,8 @@ if (parsedUrl.pathname === '/api/track-analysis') {
     const cleanId = cleanTrackId(parsedUrl.query.id || '');
     const meta = trackMetadataIndex[cleanId] || {};
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, analysis: meta.analysis || null }));
+    res.end(JSON.stringify({ success: true, analysis: meta.analysis || null }));
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/save-track-source' && req.method === 'POST') {
@@ -303,7 +306,8 @@ if (parsedUrl.pathname === '/api/offline-delete' && req.method === 'POST') {
     try { streamUrlCache.clear(); } catch (_) {}
     try { fs.writeFileSync(METADATA_PATH, JSON.stringify(trackMetadataIndex, null, 2), 'utf-8'); } catch (e) {}
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true }));
+    res.end(JSON.stringify({ success: true }));
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/clear-offline-library' && req.method === 'POST') {
@@ -319,11 +323,13 @@ if (parsedUrl.pathname === '/api/clear-offline-library' && req.method === 'POST'
       for (const file of thumbFiles) {
         try { await fs.promises.unlink(path.join(THUMBNAILS_DIR, file)); } catch (e) {}
       }
-      trackMetadataIndex = {};
+      for (const k of Object.keys(trackMetadataIndex)) delete trackMetadataIndex[k];
+      saveLibraryIndex();
       try { fs.writeFileSync(METADATA_PATH, '{}', 'utf-8'); } catch (e) {}
     } catch (e) {}
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true }));
+    res.end(JSON.stringify({ success: true }));
+    return true;
   }
 
 

@@ -3,6 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { isPrivateHost } = require('../utils/network');
+const { boundMap } = require('./storage-cache.controller');
 
 let sseClients = new Set();
 let currentAppState = {};
@@ -23,7 +25,7 @@ let imageContentType = () => 'image/jpeg';
 let streamFileToResponse = () => {};
 let handleAudioProxy = () => {};
 let handleSaveCustomLyrics = () => {};
-let fetchNetEaseWords = async () => [];
+let fetchAggregatedLyricWords = async () => [];
 let handleLyrics = () => {};
 
 function initMediaRoutesController(deps) {
@@ -46,12 +48,12 @@ function initMediaRoutesController(deps) {
   if (deps.streamFileToResponse) streamFileToResponse = deps.streamFileToResponse;
   if (deps.handleAudioProxy) handleAudioProxy = deps.handleAudioProxy;
   if (deps.handleSaveCustomLyrics) handleSaveCustomLyrics = deps.handleSaveCustomLyrics;
-  if (deps.fetchNetEaseWords) fetchNetEaseWords = deps.fetchNetEaseWords;
+  if (deps.fetchAggregatedLyricWords) fetchAggregatedLyricWords = deps.fetchAggregatedLyricWords;
+  else if (deps.fetchNetEaseWords) fetchAggregatedLyricWords = deps.fetchNetEaseWords;
   if (deps.handleLyrics) handleLyrics = deps.handleLyrics;
 }
 
 async function handleMediaStreamRoute(req, res, parsedUrl) {
-  const ACTIVE_PORT = getActivePort();
   if (parsedUrl.pathname === '/api/lyrics-stream') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -107,7 +109,10 @@ async function handleMediaPlaybackRoute(req, res, parsedUrl) {
     const trackUrl = parsedUrl.query.url || '';
     const trackId = parsedUrl.query.id || '';
     const platform = parsedUrl.query.platform || 'ytmusic';
-    prefetchTrack(trackUrl, trackId, platform);
+    const quality = parsedUrl.query.quality || 'medium';
+    const title = parsedUrl.query.title || '';
+    const artist = parsedUrl.query.artist || '';
+    prefetchTrack(trackUrl, trackId, platform, quality, title, artist);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true }));
     return true;
@@ -168,7 +173,6 @@ async function handleMediaPlaybackRoute(req, res, parsedUrl) {
 }
 
 async function handleMediaImageRoute(req, res, parsedUrl) {
-  const ACTIVE_PORT = getActivePort();
   if (parsedUrl.pathname === '/api/image-proxy') {
     const target = parsedUrl.query.url || '';
     if (!/^https?:\/\//i.test(target)) {
@@ -176,14 +180,32 @@ async function handleMediaImageRoute(req, res, parsedUrl) {
       res.end();
       return true;
     }
+    let u;
+    try {
+      u = new URL(target);
+    } catch (_) {
+      res.writeHead(400);
+      res.end();
+      return true;
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+      res.writeHead(400);
+      res.end();
+      return true;
+    }
+    if (await isPrivateHost(u.hostname)) {
+      res.writeHead(403);
+      res.end('Blocked target');
+      return true;
+    }
+    const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
     const key = crypto.createHash('sha1').update(target).digest('hex');
     const cachePath = path.join(THUMBNAILS_DIR, `proxy-${key}.img`);
     let buffer = null;
     try {
       if (fs.existsSync(cachePath)) buffer = await fs.promises.readFile(cachePath);
     } catch (e) {}
-    let host = '';
-    try { host = new URL(target).hostname; } catch (e) {}
+    const host = u.hostname;
     const hostDead = !!host && (thumbHostFails.get(host) || 0) > Date.now();
     if (!buffer && !hostDead) {
       try {
@@ -192,12 +214,38 @@ async function handleMediaImageRoute(req, res, parsedUrl) {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36' }
         });
         if (!r.ok) throw new Error(String(r.status));
-        const data = Buffer.from(await r.arrayBuffer());
+        const clen = parseInt(r.headers?.get?.('content-length') || '0', 10);
+        if (clen > MAX_IMAGE_BYTES) throw new Error('image too large');
+        let data;
+        if (r.body && typeof r.body.getReader === 'function') {
+          const reader = r.body.getReader();
+          const chunks = [];
+          let totalBytes = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              totalBytes += value.byteLength;
+              if (totalBytes > MAX_IMAGE_BYTES) {
+                try { await reader.cancel(); } catch (_) {}
+                throw new Error('image too large');
+              }
+              chunks.push(Buffer.from(value));
+            }
+          }
+          data = Buffer.concat(chunks);
+        } else {
+          data = Buffer.from(await r.arrayBuffer());
+          if (data.length > MAX_IMAGE_BYTES) throw new Error('image too large');
+        }
         if (data.length < 500) throw new Error('empty image');
         buffer = data;
         fs.promises.writeFile(cachePath, data).catch(() => {});
       } catch (e) {
-        if (host) thumbHostFails.set(host, Date.now() + 600000);
+        if (host) {
+          thumbHostFails.set(host, Date.now() + 600000);
+          boundMap(thumbHostFails, 200);
+        }
       }
     }
     if (!buffer && parsedUrl.query.artist && parsedUrl.query.title) {
@@ -211,7 +259,8 @@ async function handleMediaImageRoute(req, res, parsedUrl) {
       res.end();
       return true;
     }
-    res.writeHead(200, { 'Content-Type': imageContentType(buffer), 'Cache-Control': 'public, max-age=31536000' });
+    const cType = await imageContentType(buffer);
+    res.writeHead(200, { 'Content-Type': cType, 'Cache-Control': 'public, max-age=31536000' });
     res.end(buffer);
     return true;
   }
@@ -234,7 +283,6 @@ async function handleMediaImageRoute(req, res, parsedUrl) {
 }
 
 async function handleMediaLyricsProxyRoute(req, res, parsedUrl) {
-  const ACTIVE_PORT = getActivePort();
   if (parsedUrl.pathname === '/api/audio-proxy') {
     const targetUrl = parsedUrl.query.url || '';
     handleAudioProxy(req, res, targetUrl);
@@ -252,13 +300,15 @@ async function handleMediaLyricsProxyRoute(req, res, parsedUrl) {
     const title = parsedUrl.query.title || '';
     const artist = parsedUrl.query.artist || '';
     const duration = parseFloat(parsedUrl.query.duration) || 0;
+    const isrc = parsedUrl.query.isrc || '';
+    const providers = parsedUrl.query.providers || '';
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'application/json');
     try {
-      const lines = await fetchNetEaseWords(title, artist, duration);
+      const lines = await fetchAggregatedLyricWords(title, artist, duration, isrc, providers);
       if (lines && lines.length > 0) {
         res.writeHead(200);
-        res.end(JSON.stringify({ success: true, lines: lines }));
+        res.end(JSON.stringify({ success: true, lines: lines, provider: lines.provider || 'auto' }));
         return true;
       }
     } catch (_) {}
@@ -273,7 +323,9 @@ async function handleMediaLyricsProxyRoute(req, res, parsedUrl) {
     const allowOnline = parsedUrl.query.online !== '0';
     const source = parsedUrl.query.source || 'auto';
     const duration = parseFloat(parsedUrl.query.duration) || 0;
-    await handleLyrics(req, res, title, artist, allowOnline, source, duration);
+    const providers = parsedUrl.query.providers || '';
+    const isrc = parsedUrl.query.isrc || '';
+    await handleLyrics(req, res, title, artist, allowOnline, source, duration, providers, isrc);
     return true;
   }
 

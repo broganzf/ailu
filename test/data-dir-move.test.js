@@ -8,12 +8,19 @@ const path = require('node:path');
 
 process.env.AILU_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ailu-data-'));
 
-const { copyDataEntries, removeDataEntries } = require('../src/shared/platform');
+const { copyDataEntries, removeDataEntries, DEFAULT_DATA_DIR, CONFIG_DIR } = require('../src/shared/platform');
 
 function write(file, content = 'x') {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content);
 }
+
+test('default platform directories use Ailu paths', () => {
+  assert.match(DEFAULT_DATA_DIR.toLowerCase(), /ailu/);
+  assert.match(CONFIG_DIR.toLowerCase(), /ailu/);
+  assert.doesNotMatch(DEFAULT_DATA_DIR.toLowerCase(), /devsize/);
+  assert.doesNotMatch(CONFIG_DIR.toLowerCase(), /devsize/);
+});
 
 test('moving the data dir only touches Ailu entries', async () => {
   const from = fs.mkdtempSync(path.join(os.tmpdir(), 'ailu-from-'));

@@ -254,8 +254,3 @@
 
 .hidden { display: none !important; }
 .full-width { width: 100%; }
-
-.btn-icon-pill, .pill-btn, button[class*="pill"] {
-  will-change: border-radius, transform;
-  transform: translateZ(0);
-}

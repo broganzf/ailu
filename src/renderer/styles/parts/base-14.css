@@ -401,11 +401,11 @@
 .track-row-title:has(.track-unavail-wrap) .track-title-text,
 .track-title-text {
   overflow: hidden !important;
-  text-overflow: clip !important;
+  text-overflow: ellipsis !important;
   white-space: nowrap !important;
   min-width: 0;
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 :is(.track-row-title:has(.track-unavail-wrap) .track-title-text, .track-title-text):is(.fade-end, .is-overflowing, .fade-overflow) {
   -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%) !important;
@@ -413,12 +413,7 @@
   text-overflow: clip !important;
 }
 
-.track-row-title:has(.track-unavail-wrap:hover),
-.track-row-info:has(.track-unavail-wrap:hover) {
-  overflow: visible !important;
-}
-
-.track-row:has(.track-unavail-wrap:hover) {
+.track-unavail-wrap:hover {
   z-index: 30 !important;
 }
 

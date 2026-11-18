@@ -431,15 +431,15 @@ body.perf .presets-bg-note {
 .track-row .track-row-actions,
 #view-artist .track-row .track-row-actions,
 body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row .track-row-actions,
-body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row:has(.btn-fav svg[fill="currentColor"]) .track-row-actions {
+body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row.is-fav .track-row-actions {
   opacity: 0 !important;
   pointer-events: none !important;
-  transition: opacity 140ms ease !important;
+  transition: opacity 55ms ease !important;
 }
 .track-row:hover .track-row-actions,
 #view-artist .track-row:hover .track-row-actions,
 body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row:hover .track-row-actions,
-body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row:has(.btn-fav svg[fill="currentColor"]):hover .track-row-actions {
+body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row.is-fav:hover .track-row-actions {
   opacity: 1 !important;
   pointer-events: auto !important;
 }

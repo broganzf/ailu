@@ -25,7 +25,9 @@ function readState() {
 
 function writeState(enabled) {
   ensureDir();
-  fs.writeFileSync(STATE_PATH, JSON.stringify({ enabled }));
+  const tmp = `${STATE_PATH}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ enabled }), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmp, STATE_PATH);
 }
 
 function parseMeta(code, fallbackName) {

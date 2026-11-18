@@ -3,7 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
-const http = require('http');
 const { DATA_DIR } = require('../../shared/platform');
 const { safeJsonParse } = require('../utils/sanitizers');
 
@@ -84,32 +83,6 @@ async function queryOfficialDeepLApi(text, targetLang, key) {
     req.write(postData);
     req.end();
   });
-}
-
-async function queryDeepLXInstance(text, targetLang) {
-  const instances = [
-    'https://deeplx.mingming.dev/translate',
-    'https://api.deeplx.org/translate',
-    'https://deepl.tr1ck.top/translate'
-  ];
-  for (const endpoint of instances) {
-    try {
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, source_lang: 'auto', target_lang: targetLang }),
-        signal: AbortSignal.timeout(5000)
-      });
-      if (resp.ok) {
-        const json = await resp.json();
-        const resText = json?.data || json?.text || (json?.translations && json.translations[0]?.text);
-        if (typeof resText === 'string' && resText.trim()) {
-          return resText.split('\n');
-        }
-      }
-    } catch (_) {}
-  }
-  return null;
 }
 
 function queryGoogleTranslateFallback(text, to) {
@@ -231,112 +204,120 @@ async function handleTranslate(req, res, lines, to = 'en', apiKey = '') {
 
 
 
-function handleTranslateRequest(req, res, maxBodyBytes = MAX_BODY_BYTES) {
-    let body = '';
-    req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });
-    req.on('end', () => {
-      const payload = safeJsonParse(body, {});
-      const texts = payload.texts || payload.lines || [];
-      const targetLang = payload.targetLang || payload.to || 'en';
-      const apiKey = String(payload.apiKey || payload.deeplKey || '').trim();
-      handleTranslate(req, res, texts, targetLang, apiKey);
-    });
-    return;
+function writeLangFileAtomically(langFile, dict) {
+  try {
+    const dir = path.dirname(langFile);
+    if (dir && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmpFile = `${langFile}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(dict, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpFile, langFile);
+  } catch (_) {}
+}
 
+function handleTranslateRequest(req, res, maxBodyBytes = MAX_BODY_BYTES) {
+  let body = '';
+  req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > maxBodyBytes) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });
+  req.on('end', () => {
+    const payload = safeJsonParse(body, {});
+    const texts = payload.texts || payload.lines || [];
+    const targetLang = payload.targetLang || payload.to || 'en';
+    const apiKey = String(payload.apiKey || payload.deeplKey || '').trim();
+    handleTranslate(req, res, texts, targetLang, apiKey);
+  });
+  return true;
 }
 
 function handleI18nBatch(req, res, maxBodyBytes = MAX_BODY_BYTES) {
-    let body = '';
-    req.on('data', chunk => {
-      if (res.writableEnded) return;
-      body += chunk;
-      if (body.length > MAX_BODY_BYTES) {
-        body = '';
-        req.removeAllListeners('data');
-        req.removeAllListeners('end');
-        res.writeHead(413, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: 'payload too large' }));
-        req.resume();
-      }
-    });
-    req.on('end', async () => {
-      const payload = safeJsonParse(body, {});
-      const apiKey = String(payload.apiKey || payload.deeplKey || '').trim();
-      const target = payload.target || payload.targetLang || payload.to || 'en';
-      const texts = Array.isArray(payload.texts) ? payload.texts : [];
-      const safeLang = String(target || 'en').replace(/[^a-zA-Z0-9_-]/g, '');
-      const langFile = path.join(I18N_DIR, safeLang + '.json');
-      let dict = {};
-      try { dict = JSON.parse(fs.readFileSync(langFile, 'utf8')); } catch (_) {}
-      let dictDirty = false;
-      if (safeLang !== 'en') {
-        for (const k of Object.keys(dict)) {
-          if (dict[k] === k || i18nValueBroken(k, dict[k])) {
-            delete dict[k];
-            dictDirty = true;
-          }
+  let body = '';
+  req.on('data', chunk => {
+    if (res.writableEnded) return;
+    body += chunk;
+    if (body.length > maxBodyBytes) {
+      body = '';
+      req.removeAllListeners('data');
+      req.removeAllListeners('end');
+      res.writeHead(413, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: 'payload too large' }));
+      req.resume();
+    }
+  });
+  req.on('end', async () => {
+    const payload = safeJsonParse(body, {});
+    const apiKey = String(payload.apiKey || payload.deeplKey || '').trim();
+    const target = payload.target || payload.targetLang || payload.to || 'en';
+    const texts = Array.isArray(payload.texts) ? payload.texts : [];
+    const safeLang = String(target || 'en').replace(/[^a-zA-Z0-9_-]/g, '');
+    const langFile = path.join(I18N_DIR, safeLang + '.json');
+    let dict = {};
+    try { dict = JSON.parse(fs.readFileSync(langFile, 'utf8')); } catch (_) {}
+    let dictDirty = false;
+    if (safeLang !== 'en') {
+      for (const k of Object.keys(dict)) {
+        if (dict[k] === k || i18nValueBroken(k, dict[k])) {
+          delete dict[k];
+          dictDirty = true;
         }
       }
-      Object.assign(dict, I18N_FIX[safeLang] || {});
+    }
+    Object.assign(dict, I18N_FIX[safeLang] || {});
 
-      const missing = [];
-      for (const str of texts) {
-        if (typeof str === 'string' && str.trim() && !dict[str] && !missing.includes(str)) {
-          missing.push(str);
-        }
+    const missing = [];
+    for (const str of texts) {
+      if (typeof str === 'string' && str.trim() && !dict[str] && !missing.includes(str)) {
+        missing.push(str);
       }
+    }
 
-      if (missing.length > 0) {
-        let changed = false;
-        if (safeLang === 'en') {
-          for (const str of missing) { dict[str] = str; changed = true; }
-        } else {
-          const batches = [];
-          for (let i = 0; i < missing.length; i += 25) {
-            batches.push(missing.slice(i, i + 25));
-          }
-          for (let i = 0; i < batches.length; i += 3) {
-            const batchChunk = batches.slice(i, i + 3);
-            await Promise.all(batchChunk.map(async (batch) => {
-              const joined = batch.map(s => s.replace(/\r?\n+/g, ' ')).join('\n');
-              const resLines = await callDeepLTranslate(joined, safeLang, apiKey);
-              if (resLines && resLines.length === batch.length) {
-                for (let j = 0; j < batch.length; j++) {
-                  const tr = (resLines[j] || '').trim();
-                  if (tr && tr !== batch[j] && !i18nValueBroken(batch[j], tr)) {
-                    dict[batch[j]] = tr;
-                    changed = true;
-                  }
-                }
-              } else if (resLines && resLines.length !== batch.length) {
-                for (const s of batch) {
-                  const single = await callDeepLTranslate(s.replace(/\r?\n+/g, ' '), safeLang, apiKey);
-                  const tr = (single && (Array.isArray(single) ? single[0] : single) || '').trim();
-                  if (tr && tr !== s && !i18nValueBroken(s, tr)) {
-                    dict[s] = tr;
-                    changed = true;
-                  }
+    if (missing.length > 0) {
+      let changed = false;
+      if (safeLang === 'en') {
+        for (const str of missing) { dict[str] = str; changed = true; }
+      } else {
+        const batches = [];
+        for (let i = 0; i < missing.length; i += 25) {
+          batches.push(missing.slice(i, i + 25));
+        }
+        for (let i = 0; i < batches.length; i += 3) {
+          const batchChunk = batches.slice(i, i + 3);
+          await Promise.all(batchChunk.map(async (batch) => {
+            const joined = batch.map(s => s.replace(/\r?\n+/g, ' ')).join('\n');
+            const resLines = await callDeepLTranslate(joined, safeLang, apiKey);
+            if (resLines && resLines.length === batch.length) {
+              for (let j = 0; j < batch.length; j++) {
+                const tr = (resLines[j] || '').trim();
+                if (tr && tr !== batch[j] && !i18nValueBroken(batch[j], tr)) {
+                  dict[batch[j]] = tr;
+                  changed = true;
                 }
               }
-            }));
-          }
-          Object.assign(dict, I18N_FIX[safeLang] || {});
+            } else if (resLines && resLines.length !== batch.length) {
+              for (const s of batch) {
+                const single = await callDeepLTranslate(s.replace(/\r?\n+/g, ' '), safeLang, apiKey);
+                const tr = (single && (Array.isArray(single) ? single[0] : single) || '').trim();
+                if (tr && tr !== s && !i18nValueBroken(s, tr)) {
+                  dict[s] = tr;
+                  changed = true;
+                }
+              }
+            }
+          }));
         }
-        if (changed || dictDirty) {
-          try { fs.writeFileSync(langFile, JSON.stringify(dict, null, 2), 'utf8'); } catch (_) {}
-        }
-      } else if (dictDirty) {
-        try { fs.writeFileSync(langFile, JSON.stringify(dict, null, 2), 'utf8'); } catch (_) {}
+        Object.assign(dict, I18N_FIX[safeLang] || {});
       }
-
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      if (safeLang !== 'en' && missing.length > 0 && !texts.some(s => dict[s] && !i18nValueBroken(s, dict[s]))) {
-        return res.end(JSON.stringify({ success: false, error: 'Translation failed', translations: [] }));
+      if (changed || dictDirty) {
+        writeLangFileAtomically(langFile, dict);
       }
-      res.end(JSON.stringify({ success: true, translations: texts.map(s => (dict[s] && !i18nValueBroken(s, dict[s]) ? dict[s] : '')) }));
-    });
-    return;
+    } else if (dictDirty) {
+      writeLangFileAtomically(langFile, dict);
+    }
 
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (safeLang !== 'en' && missing.length > 0 && !texts.some(s => dict[s] && !i18nValueBroken(s, dict[s]))) {
+      return res.end(JSON.stringify({ success: false, error: 'Translation failed', translations: [] }));
+    }
+    res.end(JSON.stringify({ success: true, translations: texts.map(s => (dict[s] && !i18nValueBroken(s, dict[s]) ? dict[s] : '')) }));
+  });
+  return true;
 }
 
 module.exports = {

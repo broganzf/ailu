@@ -692,6 +692,8 @@
         animation: tvkOrbit4 calc(var(--cover-bg-speed, 24s) * 0.9) ease-in-out infinite alternate !important;
       }
       body:not(.cover-bg-drift) .cover-bg-blob,
+      body:not(.is-playing) .cover-bg-blob,
+      body.is-scrolling .cover-bg-blob,
       body.perf .cover-bg-blob,
       body.app-paused .cover-bg-blob {
         animation-play-state: paused !important;

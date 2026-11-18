@@ -129,7 +129,8 @@ body.m3-cover-on .artwork-wrapper {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: clamp(140px, 20vw, 280px);
   padding-right: 6px;
   overflow: hidden;
 }
@@ -474,7 +475,7 @@ body.m3-cover-on .artwork-wrapper {
   opacity: 0;
   transition: opacity 240ms cubic-bezier(0.2, 0, 0, 1);
   pointer-events: none;
-  color: color-mix(in srgb, var(--md-sys-color-on-surface, #ffffff) 65%, transparent);
+  color: color-mix(in srgb, var(--md-sys-color-on-surface, #ffffff) 75%, transparent);
 }
 .playbar.bar-timeline-visible .time-label, .playbar:has(.scrubber-track-container.dragging) .time-label { opacity: 1; }
 body.keep-bar-timestamps .playbar .time-label {

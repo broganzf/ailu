@@ -16,11 +16,7 @@ button, .chip-btn, .mix-card, .track-row, .rail-icon-btn, .theme-mode-btn,
 .theme-swatch, .titlebar-btn, .format-chip, .quality-chip, .hq-preset-chip {
   touch-action: manipulation;
   transform-origin: center;
-  transform: translateZ(0);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  image-rendering: -webkit-optimize-contrast;
-  transition: background-color var(--transition-hover-out), color var(--transition-hover-out), transform 0.12s cubic-bezier(0.2, 0, 0, 1), border-radius 0.15s cubic-bezier(0.2, 0, 0, 1), opacity var(--transition-fast), filter var(--transition-fast);
+  transition: background-color var(--transition-hover-out), color var(--transition-hover-out), transform 80ms cubic-bezier(0.2, 0, 0, 1), opacity var(--transition-fast);
 }
 
 button:not(.btn-play-pause):not(.nav-item):hover, .chip-btn:hover, .mix-card:hover, .track-row:hover, .rail-icon-btn:hover, .theme-mode-btn:hover,
@@ -35,23 +31,13 @@ button:not(.btn-play-pause):not(.nav-item):not(.settings-nav-btn):active, .chip-
 .format-chip:active, .quality-chip:active, .hq-preset-chip:active {
   transform: none;
   background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
-  transition: background-color 150ms ease;
+  transition: background-color 45ms ease;
 }
 
 button, .chip-btn, .mix-card, .track-row, .rail-icon-btn, .theme-mode-btn,
 .preset-chip, .lyrics-action-btn, .btn-icon-pill, .btn-pill-primary, .btn-outline-pill,
 .nav-item, .titlebar-btn, .format-chip, .quality-chip, .hq-preset-chip {
   position: relative;
-}
-
-button::after, .chip-btn::after, .mix-card::after, .track-row::after, .rail-icon-btn::after,
-.theme-mode-btn::after, .preset-chip::after, .lyrics-action-btn::after, .btn-icon-pill::after,
-.btn-pill-primary::after, .btn-outline-pill::after, .nav-item::after,
-.titlebar-btn::after, .format-chip::after, .quality-chip::after, .hq-preset-chip::after {
-  content: '';
-  position: absolute;
-  inset: -10px;
-  z-index: 0;
 }
 
 .preset-chip {
@@ -181,7 +167,7 @@ button:not(.btn-play-pause):not(.nav-item):not(.settings-nav-btn).pressed, .chip
 
 :is(.btn-pill-primary, .btn-outline-pill, .chip-btn, .preset-chip, .settings-nav-btn, .theme-mode-btn, .btn-icon-pill, .control-btn, .rail-icon-btn, .titlebar-btn, .mix-card, .setting-item) {
   background-image: linear-gradient(color-mix(in srgb, var(--md-sys-color-on-surface) var(--hl), transparent), color-mix(in srgb, var(--md-sys-color-on-surface) var(--hl), transparent));
-  transition: --hl .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease, opacity .18s ease, border-radius .22s cubic-bezier(.2, 0, 0, 1), transform .2s cubic-bezier(.2, 0, 0, 1) !important;
+  transition: background-color 55ms ease, border-color 55ms ease, color 55ms ease, opacity 55ms ease, transform 80ms cubic-bezier(.2, 0, 0, 1) !important;
 }
 
 :is(.btn-pill-primary, .btn-outline-pill, .chip-btn, .preset-chip, .settings-nav-btn, .theme-mode-btn, .btn-icon-pill, .control-btn, .rail-icon-btn, .titlebar-btn, .mix-card).pressed { --hl: 12%; }
@@ -194,7 +180,7 @@ body.perf :is(.btn-pill-primary, .btn-outline-pill, .chip-btn, .preset-chip, .se
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
 }
 
 .presets-chips-container::-webkit-scrollbar { display: none; }

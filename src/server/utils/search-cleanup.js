@@ -4,13 +4,13 @@ const {
   normalizeTrack,
   trackFingerprint
 } = require('./sanitizers');
+const {
+  foldSearchTokens,
+  scoreSearchQueryMatch
+} = require('../../shared/search-text');
 
 function cleanSearchResults(tracks, query) {
-  const queryTokens = String(query || '').toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(token => token.length > 1);
-  const minimumRelevance = queryTokens.length > 1 ? Math.max(2, Math.ceil(queryTokens.length / 2)) : queryTokens.length;
+  const queryTokens = foldSearchTokens(query, 2);
   const seenIds = new Set();
   const seenTracks = new Set();
   return (Array.isArray(tracks) ? tracks : [])
@@ -20,25 +20,16 @@ function cleanSearchResults(tracks, query) {
       if (/\b\d+\s*(?:hours?|hrs?)\b/i.test(clean.title) ||
           /\b(?:tiktok|nightcore)\s+audios?\b/i.test(clean.title) ||
           /\b(?:playlist|compilation)\s+of\b/i.test(clean.title)) return null;
-      const text = `${clean.title} ${clean.artist}`.toLowerCase()
-        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-        .split(/\s+/)
-        .filter(Boolean);
-      const words = new Set(text);
-      const titleWords = new Set(clean.title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean));
-      const artistWords = new Set(clean.artist.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean));
-      const relevance = queryTokens.reduce((score, token) => score + (words.has(token) ? 1 : 0), 0);
-      const titleRelevance = queryTokens.reduce((score, token) => score + (titleWords.has(token) ? 1 : 0), 0);
-      const artistRelevance = queryTokens.reduce((score, token) => score + (artistWords.has(token) ? 1 : 0), 0);
-      return { track, index, clean, relevance, titleRelevance, artistRelevance };
+      const evalRes = scoreSearchQueryMatch(query, clean);
+      return { track, index, clean, evalRes };
     })
-    .filter(item => item && (!queryTokens.length ||
-      (item.relevance >= minimumRelevance &&
-        (queryTokens.length < 2 ||
-          (item.titleRelevance > 0 && item.artistRelevance > 0) ||
-          item.titleRelevance === queryTokens.length ||
-          item.artistRelevance === queryTokens.length))))
-    .sort((a, b) => b.relevance - a.relevance || a.index - b.index)
+    .filter(item => item && (!queryTokens.length || item.evalRes.matched))
+    .sort((a, b) => {
+      const scoreDiff = b.evalRes.score - a.evalRes.score;
+      if (Math.abs(scoreDiff) >= 15) return scoreDiff;
+      if (b.evalRes.relevance !== a.evalRes.relevance) return b.evalRes.relevance - a.evalRes.relevance;
+      return a.index - b.index;
+    })
     .filter(({ track, clean }) => {
       const idKey = clean.id ? `${clean.platform}:${clean.id}` : '';
       const fingerprint = trackFingerprint(track);

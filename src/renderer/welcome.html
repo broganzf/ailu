@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob: http://127.0.0.1:* http://localhost:* https:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' file: data: blob: http://127.0.0.1:* https:; media-src 'self' file: data: blob: http://127.0.0.1:* https:; connect-src 'self' file: http://127.0.0.1:* http://localhost:* https: ws://127.0.0.1:*;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Welcome to Ailu - Setup</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,10 +32,15 @@
       margin: 0;
       padding: 0;
       border: none !important;
-      outline: none !important;
+      outline: none;
       box-shadow: none !important;
       text-shadow: none !important;
       -webkit-tap-highlight-color: transparent;
+    }
+
+    :focus-visible {
+      outline: 2px solid rgba(168, 85, 247, 0.85) !important;
+      outline-offset: 2px !important;
     }
 
     html, body {
@@ -779,7 +785,7 @@
     </section>
   </main>
 
-
+  <script src="bootstrap-storage.js"></script>
   <script>
     const bridge = {
       api: window.electronAPI || null,

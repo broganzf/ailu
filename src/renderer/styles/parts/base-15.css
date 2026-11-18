@@ -468,15 +468,7 @@ body[data-icon-pack^="material"] svg[stroke="currentColor"] {
 }
 
 .sidebar-library-feed.sb-feed-sparse .sb-lib-row {
-  min-height: 82px !important;
-  padding: 10px 12px !important;
-}
-.sidebar-library-feed.sb-feed-sparse .sb-lib-cover,
-.sidebar-library-feed.sb-feed-sparse .sb-lib-cover img {
-  width: 64px !important;
-  height: 64px !important;
-  min-width: 64px !important;
-  min-height: 64px !important;
+  min-height: 56px;
 }
 
  
@@ -542,9 +534,13 @@ body.hide-track-numbers:not(.track-selection-mode) .sp-tracks-table-head .sp-th-
   color: var(--md-sys-color-on-surface-variant);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: clip;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
-  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  text-overflow: ellipsis;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+.track-row-col-plays,
+.track-row-col-date {
+  font-variant-numeric: tabular-nums;
 }
 
 body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row .track-row-actions {
@@ -561,7 +557,7 @@ body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list)
   padding-right: 6px !important;
 }
 
-body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row:has(.btn-fav svg[fill="currentColor"]) .track-row-actions {
+body:not(.hide-sp-table-cols) :is(#favorites-tracks-list, #playlist-tracks-list) .track-row.is-fav .track-row-actions {
   opacity: 1;
 }
 

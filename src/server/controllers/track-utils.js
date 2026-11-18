@@ -1,11 +1,6 @@
 "use strict";
 
-const { normalizeArtistName } = require('../utils/sanitizers');
-let cleanTitleForMatching = (s) => (s || '').toLowerCase().trim();
-
-function initTrackUtils(deps) {
-  if (deps.cleanTitleForMatching) cleanTitleForMatching = deps.cleanTitleForMatching;
-}
+function initTrackUtils() {}
 
 function parseDurationSeconds(str) {
   if (!str) return 0;

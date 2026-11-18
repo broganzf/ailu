@@ -2,17 +2,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
-const http = require('http');
 const { safeJsonParse } = require('../utils/sanitizers');
 
 let DEFAULTS_FILE = '';
 let MAX_BODY_BYTES = 2 * 1024 * 1024;
 let getSystemAudioOutputInfo = () => ({});
-let fetchSoundCloudSearch = async () => [];
-let ytmusicSearch = async () => [];
-let directYoutubeSearch = async () => [];
-let cleanTrackId = (id) => id;
 let handleTranslateRequest = () => {};
 let handleI18nBatch = () => {};
 let currentAppState = {};
@@ -27,10 +21,6 @@ function initSystemRoutesController(deps) {
   if (deps.DEFAULTS_FILE) DEFAULTS_FILE = deps.DEFAULTS_FILE;
   if (deps.MAX_BODY_BYTES) MAX_BODY_BYTES = deps.MAX_BODY_BYTES;
   if (deps.getSystemAudioOutputInfo) getSystemAudioOutputInfo = deps.getSystemAudioOutputInfo;
-  if (deps.fetchSoundCloudSearch) fetchSoundCloudSearch = deps.fetchSoundCloudSearch;
-  if (deps.ytmusicSearch) ytmusicSearch = deps.ytmusicSearch;
-  if (deps.directYoutubeSearch) directYoutubeSearch = deps.directYoutubeSearch;
-  if (deps.cleanTrackId) cleanTrackId = deps.cleanTrackId;
   if (deps.handleTranslateRequest) handleTranslateRequest = deps.handleTranslateRequest;
   if (deps.handleI18nBatch) handleI18nBatch = deps.handleI18nBatch;
   if (deps.currentAppState) currentAppState = deps.currentAppState;
@@ -53,17 +43,20 @@ let handleSaveDefaultSettings = () => {};
 async function handleSystemRoute(req, res, parsedUrl) {
   let serverActiveProxy = getServerActiveProxy();
 if (parsedUrl.pathname === '/api/default-settings' && req.method === 'GET') {
-    return handleGetDefaultSettings(req, res, DEFAULTS_FILE);
+    handleGetDefaultSettings(req, res, DEFAULTS_FILE);
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/save-default-settings' && req.method === 'POST') {
-    return handleSaveDefaultSettings(req, res, DEFAULTS_FILE, MAX_BODY_BYTES);
+    handleSaveDefaultSettings(req, res, DEFAULTS_FILE, MAX_BODY_BYTES);
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/audio-output-info' && req.method === 'GET') {
     const info = await getSystemAudioOutputInfo();
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(info));
+    res.end(JSON.stringify(info));
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/check-playlist-unavailable' && req.method === 'POST') {
@@ -144,7 +137,7 @@ if (parsedUrl.pathname === '/api/check-playlist-unavailable' && req.method === '
     return true;
   }
 
-if (parsedUrl.pathname === '/api/devsize-memes' && req.method === 'GET') {
+if ((parsedUrl.pathname === '/api/devsize-memes' || parsedUrl.pathname === '/api/ailu-memes') && req.method === 'GET') {
     let files = [];
     try {
       const dir = path.join(__dirname, '../../assets/devsize');
@@ -155,15 +148,18 @@ if (parsedUrl.pathname === '/api/devsize-memes' && req.method === 'GET') {
       }
     } catch (_) {}
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, files }));
+    res.end(JSON.stringify({ success: true, files }));
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/translate' && req.method === 'POST') {
-    return handleTranslateRequest(req, res, MAX_BODY_BYTES);
+    handleTranslateRequest(req, res, MAX_BODY_BYTES);
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/i18n-batch' && req.method === 'POST') {
-    return handleI18nBatch(req, res, MAX_BODY_BYTES);
+    handleI18nBatch(req, res, MAX_BODY_BYTES);
+    return true;
   }
 if (parsedUrl.pathname === '/api/state' && req.method === 'POST') {
     let body = '';
@@ -171,7 +167,10 @@ if (parsedUrl.pathname === '/api/state' && req.method === 'POST') {
     req.on('end', () => {
       try {
         const state = JSON.parse(body);
-        currentAppState = state;
+        if (state && typeof state === 'object') {
+          for (const k of Object.keys(currentAppState)) delete currentAppState[k];
+          Object.assign(currentAppState, state);
+        }
         broadcastSSE(state);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true }));
@@ -179,7 +178,7 @@ if (parsedUrl.pathname === '/api/state' && req.method === 'POST') {
         res.writeHead(400); res.end();
       }
     });
-    return;
+    return true;
   }
 
 if (parsedUrl.pathname === '/api/proxy-config' && req.method === 'POST') {
@@ -196,6 +195,7 @@ if (parsedUrl.pathname === '/api/proxy-config' && req.method === 'POST') {
       } else {
         serverActiveProxy = '';
       }
+      setServerActiveProxy(serverActiveProxy);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true }));
     });

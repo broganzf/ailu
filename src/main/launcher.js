@@ -68,13 +68,13 @@ function installWindows() {
   }
 }
 
-function installLinux() {
+function installLinux({ createDesktopShortcut = true } = {}) {
   try {
     let execCmd = '';
     let tryExec = '';
 
     if (process.env.APPIMAGE) {
-      const image = process.env.APPIMAGE;
+      const image = String(process.env.APPIMAGE).replace(/[\r\n]/g, '').trim();
       try { fs.chmodSync(image, 0o755); } catch (_) {}
       execCmd = `${quoteExec(image)} %U`;
       tryExec = image;
@@ -130,14 +130,16 @@ function installLinux() {
     fs.writeFileSync(desktop, content, { mode: 0o755 });
     try { fs.chmodSync(desktop, 0o755); } catch (_) {}
 
-    try {
-      const userDesktop = path.join(os.homedir(), 'Desktop');
-      if (fs.existsSync(userDesktop)) {
-        const desktopFile = path.join(userDesktop, `${NAME}.desktop`);
-        fs.writeFileSync(desktopFile, content, { mode: 0o755 });
-        try { fs.chmodSync(desktopFile, 0o755); } catch (_) {}
-      }
-    } catch (_) {}
+    if (createDesktopShortcut) {
+      try {
+        const userDesktop = app.getPath('desktop');
+        if (userDesktop && fs.existsSync(userDesktop)) {
+          const desktopFile = path.join(userDesktop, `${NAME}.desktop`);
+          fs.writeFileSync(desktopFile, content, { mode: 0o755 });
+          try { fs.chmodSync(desktopFile, 0o755); } catch (_) {}
+        }
+      } catch (_) {}
+    }
 
     execFile('update-desktop-database', [path.dirname(desktop)], () => {});
     return { ok: true, path: desktop };
@@ -150,7 +152,7 @@ function refreshLauncherOnStartup() {
   if (process.platform === 'linux') {
     if (fs.existsSync(linuxDesktopPath())) {
       try {
-        installLinux();
+        installLinux({ createDesktopShortcut: false });
       } catch (e) {
         console.warn('[launcher] Failed to refresh linux launcher:', e.message);
       }
@@ -164,7 +166,7 @@ function installLauncher() {
     const info = getLauncherInfo();
     if (!info.canInstall) return { ok: false, success: false, error: info.reason || 'Cannot install launcher on this system' };
     if (process.platform === 'win32') result = installWindows();
-    else if (process.platform === 'linux') result = installLinux();
+    else if (process.platform === 'linux') result = installLinux({ createDesktopShortcut: true });
     else return { ok: false, success: false, error: 'Unsupported platform: ' + process.platform };
   } catch (e) {
     result = { ok: false, error: e.message || String(e) };

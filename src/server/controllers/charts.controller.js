@@ -4,10 +4,11 @@ const https = require('https');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { YANDEX_API, YANDEX_HEADERS } = require('./yandex.controller');
+const DEFAULT_LFM_KEY = '4b4f73bda181868353f9b438604adf52';
 
 let DATA_DIR = '';
 let fetch = globalThis.fetch;
-let ailuSessionFetch = (...args) => globalThis.fetch(...args);
 let httpGetJson = async () => null;
 let ytmusicSearch = async () => [];
 let normalizeYandexTrack = (t) => t;
@@ -17,13 +18,13 @@ let hasYtLoginCookies = () => false;
 let getYtAuthHeaders = () => ({});
 let serverActiveProxy = '';
 let keepAliveHttpsAgent = null;
-let parseYtmDuration = (s) => 0;
+let parseYtmDuration = () => 0;
 let YTM_CLIENT_VERSION = '1.20250101.01.00';
+let saveTrackSource = () => {};
 
 function initChartsController(deps) {
   if (deps.DATA_DIR) DATA_DIR = deps.DATA_DIR;
   if (deps.fetch) fetch = deps.fetch;
-  if (deps.ailuSessionFetch) ailuSessionFetch = deps.ailuSessionFetch;
   if (deps.httpGetJson) httpGetJson = deps.httpGetJson;
   if (deps.ytmusicSearch) ytmusicSearch = deps.ytmusicSearch;
   if (deps.normalizeYandexTrack) normalizeYandexTrack = deps.normalizeYandexTrack;
@@ -35,9 +36,8 @@ function initChartsController(deps) {
   if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
   if (deps.parseYtmDuration) parseYtmDuration = deps.parseYtmDuration;
   if (deps.YTM_CLIENT_VERSION) YTM_CLIENT_VERSION = deps.YTM_CLIENT_VERSION;
+  if (typeof deps.saveTrackSource === 'function') saveTrackSource = deps.saveTrackSource;
 }
-
-let serverTrendingCache = {};
 
 function fetchItunesTopSongs(limit = 24, country = 'us') {
   return new Promise((resolve) => {
@@ -234,8 +234,6 @@ async function fetchYoutubeAccountProfileFromCookies() {
   } catch (_) {}
   return null;
 }
-
-const serverCountryChartCache = new Map();
 
 function ytmBrowseRequest(reqBody, timeoutMs = 4500) {
   const body = JSON.stringify(reqBody);
@@ -435,6 +433,15 @@ async function resolveChartTrackPairs(pairs) {
     const hit = hits && hits[0];
     if (!hit || !hit.thumbnail) return null;
     const est = Math.max(200000, 3400000 - i * 45000);
+    if (hit.id && (p.artist || hit.artist) && (p.title || hit.title)) {
+      try {
+        saveTrackSource(p.artist || hit.artist, p.title || hit.title, {
+          resolvedId: hit.id,
+          url: hit.url || `https://www.youtube.com/watch?v=${hit.id}`,
+          platform: 'ytmusic'
+        });
+      } catch (_) {}
+    }
     return {
       id: hit.id,
       title: p.title || hit.title,

@@ -113,7 +113,8 @@ async function handleLibraryFile(req, res, trackId) {
   const item = lib && lib[trackId];
   if (!item || !item.file) {
     res.writeHead(404);
-    return res.end('File not found in library');
+    res.end('File not found in library');
+    return true;
   }
 
   const filePath = path.join(LIBRARY_DIR, item.file);
@@ -130,7 +131,7 @@ async function handleLibraryFile(req, res, trackId) {
       if (!parsed) {
         res.writeHead(416, { 'Content-Range': `bytes */${fileSize}` });
         res.end();
-        return;
+        return true;
       }
       const { start, end } = parsed;
       const chunksize = (end - start) + 1;
@@ -143,6 +144,7 @@ async function handleLibraryFile(req, res, trackId) {
       };
       res.writeHead(206, head);
       streamFileToResponse(file, res);
+      return true;
     } else {
       const head = {
         'Content-Length': fileSize,
@@ -151,10 +153,12 @@ async function handleLibraryFile(req, res, trackId) {
       };
       res.writeHead(200, head);
       streamFileToResponse(fs.createReadStream(filePath), res);
+      return true;
     }
   } catch (e) {
     res.writeHead(404);
     res.end('File not found in library');
+    return true;
   }
 }
 

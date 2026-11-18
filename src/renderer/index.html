@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob: http://127.0.0.1:* http://localhost:* https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.cdnfonts.com; font-src 'self' data: https://fonts.gstatic.com https://fonts.cdnfonts.com; img-src 'self' file: data: blob: http://127.0.0.1:* http://localhost:* https:; media-src 'self' file: data: blob: http://127.0.0.1:* http://localhost:* https:; worker-src 'self' blob:; connect-src 'self' file: data: blob: http://127.0.0.1:* http://localhost:* https: ws://127.0.0.1:* ws://localhost:*;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ailu</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Google+Sans+Text:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&family=Material+Symbols+Sharp:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Google+Sans+Text:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&family=Material+Symbols+Sharp:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="styles.css">
   <script>if (/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')) document.documentElement.classList.add('platform-darwin');</script>
   <style id="tg-account-critical-css">
@@ -315,7 +316,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
 </style>
 </head>
 <body class="no-nav-transition">
-  <script>(function() { try { if (localStorage.getItem('ailu_sidebar_width') !== '84') document.body.classList.add('sidebar-expanded'); const homeNextToSearch = localStorage.getItem('ailu_home_next_to_search') !== '0'; document.body.classList.toggle('home-next-to-search', homeNextToSearch); } catch(_){} })();</script>
+  <script>(function() { try { if (localStorage.getItem('ailu_sidebar_width') !== '84') document.body.classList.add('sidebar-expanded'); const homeNextToSearch = localStorage.getItem('ailu_home_next_to_search') !== '0'; document.body.classList.toggle('home-next-to-search', homeNextToSearch); if (localStorage.getItem('ailu_perf_mode') === '1') document.body.classList.add('perf'); } catch(_){} })();</script>
   <div id="boot-skeleton"><div class="bs-top"><div class="bs-search-row"><div class="bs-home-circle"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M4,19V10Q4,9.52 4.21,9.1Q4.43,8.67 4.8,8.4l6-4.5Q11.33,3.5 12,3.5t1.2,0.4l6,4.5q0.38,0.28 0.59,0.7Q20,9.52 20,10v9q0,0.82-0.59,1.41T18,21H15q-0.42,0-0.71-0.29Q14,20.43 14,20V15q0-0.43-0.29-0.71T13,14H11q-0.42,0-0.71,0.29T10,15v5q0,0.43-0.29,0.71T9,21H6q-0.82,0-1.41-0.59T4,19Z"/></svg></div><div class="bs-search-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg><span>Search tracks, artists, or albums...</span></div></div></div><div class="bs-grid"><div class="bs-box"></div><div class="bs-box"></div><div class="bs-box"></div></div><div class="bs-bottom"></div><div class="bs-center-loader"><i></i><i></i><i></i></div></div>
   <div id="fx-root"></div>
 
@@ -345,19 +346,22 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
       <div class="app-logo" aria-label="Ailu"><span class="titlebar-ailu-icon"></span></div>
     </div>
     <div class="titlebar-controls window-controls">
+      <button class="titlebar-btn win-btn" id="btn-eco-mode" title="Toggle Eco / Performance Mode (Battery Saver)" aria-label="Toggle Eco Mode">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
+      </button>
       <button class="titlebar-btn win-btn" id="btn-mini-lyrics" title="Lyrics" aria-label="Lyrics">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
       </button>
-      <button class="titlebar-btn win-btn" id="btn-mini-player" title="Compact mini player">
+      <button class="titlebar-btn win-btn" id="btn-mini-player" title="Compact mini player" aria-label="Compact mini player">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="11" y="11" width="8" height="8" rx="1"/></svg>
       </button>
-      <button class="titlebar-btn win-btn" id="btn-minimize" title="Minimize">
+      <button class="titlebar-btn win-btn" id="btn-minimize" title="Minimize" aria-label="Minimize">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
       </button>
-      <button class="titlebar-btn win-btn" id="btn-maximize" title="Maximize">
+      <button class="titlebar-btn win-btn" id="btn-maximize" title="Maximize" aria-label="Maximize">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
       </button>
-      <button class="titlebar-btn win-btn close-btn" id="btn-close" title="Close">
+      <button class="titlebar-btn win-btn close-btn" id="btn-close" title="Close" aria-label="Close">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
     </div>
@@ -385,14 +389,14 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
     <div class="search-box-wrapper">
       <button type="button" class="top-search-home-btn" id="btn-top-search-home" title="Home" aria-label="Home"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4,19V10Q4,9.52 4.21,9.1Q4.43,8.67 4.8,8.4l6-4.5Q11.33,3.5 12,3.5t1.2,0.4l6,4.5q0.38,0.28 0.59,0.7Q20,9.52 20,10v9q0,0.82-0.59,1.41T18,21H15q-0.42,0-0.71-0.29Q14,20.43 14,20V15q0-0.43-0.29-0.71T13,14H11q-0.42,0-0.71,0.29T10,15v5q0,0.43-0.29,0.71T9,21H6q-0.82,0-1.41-0.59T4,19Z"/></svg></button>
       <div class="search-box">
-        <button id="search-icon-btn" class="search-icon-btn" title="Search" type="button">
+        <button id="search-icon-btn" class="search-icon-btn" title="Search" aria-label="Search" type="button">
           <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="11" cy="11" r="7"></circle>
             <line x1="21" y1="21" x2="16.5" y2="16.5"></line>
           </svg>
         </button>
         <input type="text" id="search-input" placeholder="Search tracks, artists, or albums..." data-i18n-attr="placeholder" autocomplete="off">
-        <button id="search-clear-btn" class="search-clear-btn hidden" title="Clear">
+        <button id="search-clear-btn" class="search-clear-btn hidden" title="Clear" aria-label="Clear search">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
         </button>
       </div>
@@ -427,6 +431,17 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
       <button type="button" class="top-profile-menu-btn" id="btn-top-profile-menu" title="Menu" aria-label="Menu">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
       </button>
+      <div class="top-nav-win-controls" id="top-nav-win-controls">
+        <button type="button" class="top-nav-win-btn" id="btn-top-minimize" title="Minimize" aria-label="Minimize">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        </button>
+        <button type="button" class="top-nav-win-btn" id="btn-top-maximize" title="Maximize" aria-label="Maximize">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+        </button>
+        <button type="button" class="top-nav-win-btn close-btn" id="btn-top-close" title="Close" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -517,7 +532,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
         <div class="rail-divider"></div>
 
         <div class="rail-action-group">
-          <button class="rail-icon-btn" id="btn-toggle-presets-drawer" title="Audio presets">
+          <button class="rail-icon-btn" id="btn-toggle-presets-drawer" title="Audio presets" aria-label="Audio presets">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
               <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
@@ -526,7 +541,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
               <line x1="17" y1="16" x2="23" y2="16"></line>
             </svg>
           </button>
-          <button class="rail-icon-btn" id="btn-toggle-playlists-drawer" title="Playlists">
+          <button class="rail-icon-btn" id="btn-toggle-playlists-drawer" title="Playlists" aria-label="Playlists">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 15V6M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM12 12H3M16 6H3M12 18H3"></path>
             </svg>
@@ -587,8 +602,8 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
               <input type="text" id="sb-lib-search-input" placeholder="Search in Your Library" autocomplete="off">
             </div>
             <div class="sb-lib-tabs-icons" id="sb-lib-tabs-icons">
-              <button type="button" class="sb-lib-icon-tab active" data-lib-filter="playlists" title="Playlists / Home" aria-label="Playlists">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M4,19V10Q4,9.52 4.21,9.1Q4.43,8.67 4.8,8.4l6-4.5Q11.33,3.5 12,3.5t1.2,0.4l6,4.5q0.38,0.28 0.59,0.7Q20,9.52 20,10v9q0,0.82-0.59,1.41T18,21H15q-0.42,0-0.71-0.29Q14,20.43 14,20V15q0-0.43-0.29-0.71T13,14H11q-0.42,0-0.71,0.29T10,15v5q0,0.43-0.29,0.71T9,21H6q-0.82,0-1.41-0.59T4,19Z"/></svg>
+              <button type="button" class="sb-lib-icon-tab active" data-lib-filter="playlists" title="Playlists" aria-label="Playlists">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>
               </button>
               <button type="button" class="sb-lib-icon-tab" data-lib-filter="albums" title="Albums" aria-label="Albums">
                 <span class="material-symbols-rounded">library_music</span>
@@ -752,11 +767,16 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
           <div class="search-filter-chips" id="search-filter-chips">
             <button type="button" class="search-chip active" data-filter="all" data-i18n>All</button>
             <button type="button" class="search-chip" data-filter="songs" data-i18n>Songs</button>
+            <button type="button" class="search-chip" data-filter="library" data-i18n>Library</button>
             <button type="button" class="search-chip" data-filter="artists" data-i18n>Artists</button>
             <button type="button" class="search-chip" data-filter="albums" data-i18n>Albums</button>
             <button type="button" class="search-chip" data-filter="playlists" data-i18n>Playlists</button>
+            <button type="button" class="search-chip" data-filter="lyrics" data-i18n>Lyrics</button>
           </div>
+          <div id="search-library-container"></div>
           <div id="search-artist-card-container"></div>
+          <div id="search-artists-container"></div>
+          <div id="search-lyrics-container"></div>
           <div id="search-albums-container"></div>
           <div id="search-playlists-container"></div>
           <div class="tracks-list" id="search-tracks-list"></div>
@@ -770,12 +790,12 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
           <div class="playlist-meta">
             <span class="favorites-playlist-label" data-i18n>Playlist</span>
             <h2 id="favorites-hero-title" data-i18n>Liked Songs</h2>
-            <span class="view-subtitle" id="favorites-subtitle">0 songs</span>
+            <span class="view-subtitle" id="favorites-subtitle">0 tracks</span>
             <div class="action-bar playlist-actions favorites-actions-toolbar">
               <button class="sp-hero-play-btn sp-quiet-icon-btn" id="btn-play-favorites" title="Play" aria-label="Play" type="button"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5.25C7 4.22 8.13 3.59 9.01 4.14L18.8 10.89C19.6 11.39 19.6 12.61 18.8 13.11L9.01 19.86C8.13 20.41 7 19.78 7 18.75V5.25Z"/></svg></button>
               <button class="sp-quiet-icon-btn" id="btn-shuffle-favorites" title="Shuffle play" aria-label="Shuffle play" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg></button>
               <button type="button" class="sp-quiet-icon-btn" id="btn-favorites-more" title="More options" aria-label="More options"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
-              <button type="button" id="btn-download-favorites" style="display:none;" aria-hidden="true"></button>
+              <button type="button" id="btn-download-favorites" aria-label="Download favorites" style="display:none;" aria-hidden="true"></button>
             </div>
           </div>
         </div>
@@ -827,8 +847,8 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
         <select id="local-sort" style="display:none"><option value="manual">Manual order</option><option value="added-desc">Newest first</option><option value="added-asc">Oldest first</option><option value="title-asc">Title (A-Z)</option></select>
         <div class="favorites-actions-toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
           <div class="album-actions-bar" style="margin:0;">
-            <button type="button" class="sp-quiet-icon-btn" id="btn-play-local" title="Play"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></button>
-            <button type="button" class="sp-quiet-icon-btn" id="btn-shuffle-local" title="Shuffle play"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg></button>
+            <button type="button" class="sp-quiet-icon-btn" id="btn-play-local" title="Play" aria-label="Play local files"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></button>
+            <button type="button" class="sp-quiet-icon-btn" id="btn-shuffle-local" title="Shuffle play" aria-label="Shuffle play local files"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg></button>
             <button class="btn-outline-pill" id="btn-add-local" type="button" style="height:34px;padding:0 14px;font-size:12.5px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg><span data-i18n>Add files</span></button>
             <button class="btn-outline-pill" id="btn-add-local-folder" type="button" style="height:34px;padding:0 14px;font-size:12.5px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span data-i18n>Add folder</span></button>
           </div>
@@ -1774,7 +1794,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                         <span class="setting-name" data-i18n>Export Ailu account (.ailuacc)</span>
                         <span class="setting-hint" data-i18n>Save your profile, playlists, favorites, history, and settings to a file</span>
                       </div>
-                      <button type="button" class="btn-pill-primary acc-btn" id="btn-acc-export-rfacc" data-i18n>
+                      <button type="button" class="btn-pill-primary acc-btn" id="btn-acc-export-ailuacc" data-i18n>
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                         <span>Export</span>
                       </button>
@@ -1786,7 +1806,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
                         <span class="setting-name" data-i18n>Import Ailu account (.ailuacc)</span>
                         <span class="setting-hint" data-i18n>Restore your entire Ailu account from a .ailuacc backup file</span>
                       </div>
-                      <button type="button" class="btn-outline-pill acc-btn" id="btn-acc-import-rfacc" data-i18n>
+                      <button type="button" class="btn-outline-pill acc-btn" id="btn-acc-import-ailuacc" data-i18n>
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         <span>Import</span>
                       </button>
@@ -2507,12 +2527,19 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
             </div>
 
             <div class="setting-item" id="card-spotify-import">
-              <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
-                <div style="display: flex; align-items: center; gap: 12px;">
-                  <img class="brand-icon-img" src="https://cdn.simpleicons.org/spotify/1ED760" alt="Spotify" width="24" height="24" />
-                  <span class="setting-name" data-i18n-fixed>Spotify</span>
+              <div class="setting-item-top" style="align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 12px; min-width: 180px; flex: 1;">
+                  <img class="brand-icon-img" src="https://cdn.simpleicons.org/spotify/1ED760" alt="Spotify" width="24" height="24" style="flex-shrink: 0;" />
+                  <div style="display: flex; flex-direction: column; min-width: 0; gap: 2px;">
+                    <span class="setting-name" data-i18n-fixed>Spotify</span>
+                    <span id="spotify-settings-status" style="font-size: max(12px, calc(12px * var(--font-scale, 1))); color: var(--md-sys-color-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Sign in once for automatic library sync</span>
+                  </div>
                 </div>
-                <button class="btn-pill-primary" id="btn-open-spotify-import" type="button">Import</button>
+                <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
+                  <button class="btn-outline-pill hidden" id="btn-spotify-settings-sync" type="button" style="padding: 4px 14px; font-size: max(12px, calc(12px * var(--font-scale, 1))); height: 32px;">Sync now</button>
+                  <button class="btn-pill-primary" id="btn-open-spotify-import" type="button">Import</button>
+                  <button type="button" class="effect-switch-btn" id="toggle-spotify-autosync" title="Automatically sync Spotify Liked songs &amp; playlists"><span class="thumb"></span></button>
+                </div>
               </div>
             </div>
 
@@ -3264,10 +3291,10 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
         </div>
         <span class="track-artist" id="playbar-artist">Select a track to listen</span>
       </div>
-      <button class="btn-icon-pill" id="btn-toggle-fav" title="Favorite">
+      <button class="btn-icon-pill" id="btn-toggle-fav" title="Favorite" aria-label="Favorite">
         <svg id="fav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path></svg>
       </button>
-      <button class="btn-icon-pill" id="btn-edit-current-track" title="Edit track title and artist">
+      <button class="btn-icon-pill" id="btn-edit-current-track" title="Edit track title and artist" aria-label="Edit track title and artist">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
       </button>
       <button class="btn-icon-pill" id="btn-playbar-more" title="More options" aria-label="More options">
@@ -3280,14 +3307,14 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
 
     <div class="playbar-center">
       <div class="playback-controls">
-        <button class="control-btn" id="btn-shuffle" title="Shuffle">
+        <button class="control-btn" id="btn-shuffle" title="Shuffle" aria-label="Shuffle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
         </button>
-        <button class="control-btn" id="btn-prev" title="Previous">
+        <button class="control-btn" id="btn-prev" title="Previous" aria-label="Previous">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M18 5.5v13L8.5 12z"/><line x1="6" y1="6" x2="6" y2="18"/></svg>
         </button>
         <div class="play-pause-wrapper">
-          <button class="btn-play-pause" id="btn-play-pause" title="Play or pause">
+          <button class="btn-play-pause" id="btn-play-pause" title="Play or pause" aria-label="Play or pause">
             <svg id="play-icon" class="play-pause-morph" width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
               <path class="morph-path-1" d="M 8.8 5.8 L 13.5 8.8 L 13.5 15.2 L 8.8 18.2 Z"></path>
               <path class="morph-path-2" d="M 13.5 8.8 L 18 12 L 18 12 L 13.5 15.2 Z"></path>
@@ -3297,10 +3324,10 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
             <svg id="playbar-spinner" class="play-spinner hidden m3-btn-shape-spinner" viewBox="-180 -180 360 360" width="30" height="30"><path fill="currentColor" d="M-148.0,-0.0L-142.9,-10.0L-138.6,-19.5L-136.1,-28.9L-135.0,-38.7L-135.3,-49.2L-135.0,-60.1L-132.9,-70.7L-129.1,-80.7L-123.7,-89.9L-116.8,-98.0L-108.6,-104.9L-99.4,-110.3L-89.2,-114.2L-78.5,-116.4L-68.6,-118.8L-59.7,-122.4L-51.5,-127.4L-43.5,-134.0L-35.1,-140.7L-25.7,-145.9L-15.7,-149.4L-5.3,-151.1L5.3,-151.1L15.7,-149.4L25.7,-145.9L35.1,-140.7L43.5,-134.0L51.5,-127.4L59.7,-122.4L68.6,-118.8L78.5,-116.4L89.2,-114.2L99.4,-110.3L108.6,-104.9L116.8,-98.0L123.7,-89.9L129.1,-80.7L132.9,-70.7L135.0,-60.1L135.3,-49.2L135.0,-38.7L136.1,-28.9L138.6,-19.5L142.9,-10.0L148.0,0.0L151.6,10.6L153.1,21.5L152.8,32.5L150.6,43.2L146.6,53.4L140.9,62.8L133.6,71.1L124.9,78.1L116.5,84.6L109.6,92.0L103.9,100.4L99.3,110.3L94.2,120.6L87.6,129.8L79.4,137.6L70.1,143.7L59.9,148.2L49.0,150.7L37.7,151.3L26.4,149.8L15.4,146.9L5.1,145.2L-5.1,145.2L-15.4,146.9L-26.4,149.8L-37.7,151.3L-49.0,150.7L-59.9,148.2L-70.1,143.7L-79.4,137.6L-87.6,129.8L-94.2,120.6L-99.3,110.3L-103.9,100.4L-109.6,92.0L-116.5,84.6L-124.9,78.1L-133.6,71.1L-140.9,62.8L-146.6,53.4L-150.6,43.2L-152.8,32.5L-153.1,21.5L-151.6,10.6Z"/></svg>
           </button>
         </div>
-        <button class="control-btn" id="btn-next" title="Next">
+        <button class="control-btn" id="btn-next" title="Next" aria-label="Next">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M6 5.5v13L15.5 12z"/><line x1="18" y1="6" x2="18" y2="18"/></svg>
         </button>
-        <button class="control-btn" id="btn-repeat" title="Repeat">
+        <button class="control-btn" id="btn-repeat" title="Repeat" aria-label="Repeat">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
         </button>
       </div>
@@ -3318,28 +3345,28 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
         <canvas id="visualizer-canvas" width="60" height="24"></canvas>
       </div>
 
-      <button class="btn-icon-pill" id="btn-toggle-queue-panel" title="Now playing and queue">
+      <button class="btn-icon-pill" id="btn-toggle-queue-panel" title="Now playing and queue" aria-label="Now playing and queue">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6H3"/><path d="M15 12H3"/><path d="M11 18H3"/><polygon points="17 14 22 17 17 20 17 14" fill="currentColor" stroke="none"/></svg>
       </button>
 
-      <button class="btn-icon-pill" id="btn-playbar-karaoke" title="Lyrics (Fullscreen)"><span class="material-symbols-rounded" style="font-size: 20px; line-height: 1;">lyrics</span></button>
+      <button class="btn-icon-pill" id="btn-playbar-karaoke" title="Lyrics (Fullscreen)" aria-label="Lyrics (Fullscreen)"><span class="material-symbols-rounded" style="font-size: 20px; line-height: 1;">lyrics</span></button>
 
       <div class="lyrics-btn-anchor" style="position:relative;display:inline-flex;align-items:center;justify-content:center;">
         <div class="lyrics-here-callout hidden" id="lyrics-here-callout"><span data-i18n>Lyrics are now here</span><button type="button" id="btn-close-lyrics-callout" aria-label="Close">✕</button></div>
-        <button class="btn-icon-pill" id="btn-toggle-lyrics-panel" title="Toggle lyrics">
+        <button class="btn-icon-pill" id="btn-toggle-lyrics-panel" title="Toggle lyrics" aria-label="Toggle lyrics">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
         </button>
       </div>
 
       <div class="audio-btn-anchor" style="position:relative;display:inline-flex;align-items:center;justify-content:center;">
         <div class="lyrics-here-callout hidden" id="audio-editor-callout"><span data-i18n>Try out the audio editor!</span><button type="button" id="btn-close-audio-callout" aria-label="Close">✕</button></div>
-        <button class="btn-icon-pill" id="btn-open-settings" title="Audio">
+        <button class="btn-icon-pill" id="btn-open-settings" title="Audio" aria-label="Audio settings">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="10" r="2"/><circle cx="20" cy="14" r="2"/></svg><span class="settings-dot hidden" id="settings-modified-dot"></span>
         </button>
       </div>
 
       <div class="volume-control-group">
-        <button class="btn-icon-pill" id="btn-volume-mute" title="Mute or unmute">
+        <button class="btn-icon-pill" id="btn-volume-mute" title="Mute or unmute" aria-label="Mute or unmute">
           <svg id="volume-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
           <svg id="volume-muted-icon" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
         </button>
@@ -3807,9 +3834,14 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
 
   <div class="modal-backdrop hidden" id="create-playlist-modal">
     <div class="dialog-card">
-      <div class="sp-modes" id="cpm-tabs">
-        <button type="button" class="active" data-cpm-tab="new" data-i18n>New playlist</button>
-        <button type="button" data-cpm-tab="import" data-i18n>Import</button>
+      <div class="cpm-header-row">
+        <div class="sp-modes" id="cpm-tabs" style="flex: 1; margin-bottom: 0;">
+          <button type="button" class="active" data-cpm-tab="new" data-i18n>New playlist</button>
+          <button type="button" data-cpm-tab="import" data-i18n>Import</button>
+        </div>
+        <button type="button" class="modal-close-x" id="btn-close-cpm" title="Close" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div id="cpm-pane-new">
         <input type="text" id="new-playlist-input" placeholder="Playlist name..." class="pill-text-input" maxlength="32">
@@ -3899,6 +3931,9 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
           </div>
           <span class="cpm-chevron" aria-hidden="true">›</span>
         </button>
+        <div class="dialog-actions" style="margin-top: 10px;">
+          <button class="btn-outline-pill" id="btn-cancel-cpm-import" type="button">Close</button>
+        </div>
       </div>
     </div>
   </div>
@@ -3910,14 +3945,17 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
         <button type="button" class="btn-icon-pill btn-cpm-back" id="btn-spotify-back" title="Back" aria-label="Back" style="width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: none; background: transparent; color: var(--md-sys-color-on-surface); cursor: pointer;">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
         </button>
-        <h3 style="margin: 0;">Import from Spotify</h3>
+        <h3 style="margin: 0; flex: 1;">Import from Spotify</h3>
+        <button type="button" class="modal-close-x" id="btn-close-spotify-modal" title="Close" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="sp-modes" id="sp-modes">
-        <button type="button" class="active" data-mode="link">Playlist link</button>
+        <button type="button" class="active" data-mode="login">Account</button>
+        <button type="button" data-mode="link">Playlist link</button>
         <button type="button" data-mode="file">Export files</button>
-        <button type="button" data-mode="login">Log in</button>
       </div>
-      <div class="sp-pane" data-mode="link">
+      <div class="sp-pane hidden" data-mode="link">
         <div style="position: relative; width: 100%; margin-bottom: 12px;">
           <span style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; color: var(--md-sys-color-on-surface-variant); pointer-events: none;">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
@@ -3971,31 +4009,50 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
           <span>We don't store or transmit your credentials. Want to import everything? Use the export files (or log in, if you set that up). Want zero risk? Import a single playlist by link instead.</span>
         </div>
       </div>
-      <div class="sp-pane hidden" data-mode="login">
-        <div style="font-size: calc(13px * var(--font-scale, 1)); color: var(--md-sys-color-on-surface-variant); margin-bottom: 12px; line-height: 1.4;">1) Open developer.spotify.com/dashboard and create an app. 2) Add this exact Redirect URI: <code id="sp-redirect-uri" style="user-select: all; background: var(--md-sys-color-surface-container, rgba(255,255,255,0.06)); padding: 2px 6px; border-radius: 4px; font-family: monospace;"></code> (use 127.0.0.1, not localhost). 3) Paste the Client ID here. The app owner needs Premium; add other accounts under User Management. If Spotify refuses a new app, use Export files instead.</div>
-        <div style="position: relative; width: 100%; margin-bottom: 12px;">
-          <input type="text" id="sp-client-id" class="pill-text-input" placeholder="Client ID" style="width: 100%; box-sizing: border-box;">
+      <div class="sp-pane" data-mode="login">
+        <div class="sp-oneclick-card">
+          <div class="sp-account-row">
+            <div class="sp-account-badge">
+              <img id="sp-account-avatar" class="sp-account-avatar hidden" alt="" width="36" height="36">
+              <span id="sp-account-badge-icon" class="sp-account-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="#1ED760"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.35-1.434-5.308-1.758-8.793-.963-.335.077-.67-.133-.746-.469-.077-.334.132-.67.467-.747 3.812-.871 7.085-.506 9.721 1.107.294.18.387.564.208.865zm1.224-2.72c-.226.367-.706.482-1.072.257-2.687-1.652-6.785-2.131-9.965-1.166-.413.127-.848-.106-.973-.517-.125-.413.108-.848.52-.973 3.632-1.102 8.147-.568 11.233 1.328.366.226.481.707.257 1.071zm.105-2.835C14.692 8.95 8.085 8.731 4.708 9.756c-.494.15-1.018-.129-1.168-.623-.15-.495.13-1.018.624-1.168 3.943-1.197 11.23-.944 15.045 1.32.444.264.59.84.327 1.284-.264.444-.84.59-1.284.327z"/></svg>
+              </span>
+              <div class="sp-account-meta">
+                <span id="sp-account-title" class="sp-account-title">One-click Spotify sync</span>
+                <span id="sp-login-status" class="sp-account-sub">Works with Free &amp; Premium · No Developer setup needed</span>
+              </div>
+            </div>
+            <button type="button" class="btn-outline-pill sp-disconnect-btn hidden" id="btn-sp-disconnect">Disconnect</button>
+          </div>
+          <button type="button" class="sp-web-login-btn" id="btn-sp-web-login">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.35-1.434-5.308-1.758-8.793-.963-.335.077-.67-.133-.746-.469-.077-.334.132-.67.467-.747 3.812-.871 7.085-.506 9.721 1.107.294.18.387.564.208.865zm1.224-2.72c-.226.367-.706.482-1.072.257-2.687-1.652-6.785-2.131-9.965-1.166-.413.127-.848-.106-.973-.517-.125-.413.108-.848.52-.973 3.632-1.102 8.147-.568 11.233 1.328.366.226.481.707.257 1.071zm.105-2.835C14.692 8.95 8.085 8.731 4.708 9.756c-.494.15-1.018-.129-1.168-.623-.15-.495.13-1.018.624-1.168 3.943-1.197 11.23-.944 15.045 1.32.444.264.59.84.327 1.284-.264.444-.84.59-1.284.327z"/></svg>
+            <span id="btn-sp-web-login-label">Continue with Spotify</span>
+          </button>
         </div>
-        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
-          <button type="button" class="btn-outline-pill" id="btn-sp-login" disabled>Log in with Spotify</button>
-          <span id="sp-login-status" style="font-size: calc(13px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Not connected</span>
-        </div>
-        <div style="display: flex; gap: 16px; margin-bottom: 12px;">
-          <label style="display: flex; align-items: center; gap: 8px; font-size: calc(13px * var(--font-scale, 1)); cursor: pointer;">
-            <input type="checkbox" id="sp-chk-likes-2" class="m3-checkbox" checked> <span>Liked songs</span>
+        <div class="sp-sync-options">
+          <div style="display: flex; gap: 18px; flex-wrap: wrap;">
+            <label class="sp-chk-label">
+              <input type="checkbox" id="sp-chk-likes-2" class="m3-checkbox" checked> <span>Liked songs</span>
+            </label>
+            <label class="sp-chk-label">
+              <input type="checkbox" id="sp-chk-playlists-2" class="m3-checkbox" checked> <span>Playlists</span>
+            </label>
+          </div>
+          <label class="sp-autosync-label">
+            <input type="checkbox" id="sp-chk-autosync" class="m3-checkbox" checked>
+            <span>Keep Liked songs &amp; playlists synced automatically</span>
           </label>
-          <label style="display: flex; align-items: center; gap: 8px; font-size: calc(13px * var(--font-scale, 1)); cursor: pointer;">
-            <input type="checkbox" id="sp-chk-playlists-2" class="m3-checkbox" checked> <span>Playlists</span>
-          </label>
         </div>
-        <div class="sp-warning">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-            <line x1="12" y1="9" x2="12" y2="13"></line>
-            <line x1="12" y1="17" x2="12.01" y2="17"></line>
-          </svg>
-          <span>We don't store or transmit your credentials. Want to import everything? Use the export files (or log in, if you set that up). Want zero risk? Import a single playlist by link instead.</span>
-        </div>
+        <details class="spotify-advanced-details" id="sp-advanced-details">
+          <summary>Custom Developer Client ID (optional)</summary>
+          <div class="spotify-advanced-body">
+            <div style="font-size: max(12px, calc(12px * var(--font-scale, 1))); color: var(--md-sys-color-on-surface-variant); margin-bottom: 10px; line-height: 1.45;">Create an app on developer.spotify.com/dashboard with Redirect URI <code id="sp-redirect-uri" style="user-select: all; background: var(--md-sys-color-surface-container-highest-solid, #333438); padding: 2px 6px; border-radius: 4px; font-family: monospace;"></code> and paste your 32-character Client ID below.</div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <input type="text" id="sp-client-id" class="pill-text-input" placeholder="Custom Client ID" style="flex: 1; min-width: 0; box-sizing: border-box;">
+              <button type="button" class="btn-outline-pill" id="btn-sp-login" disabled style="flex-shrink: 0;">OAuth login</button>
+            </div>
+          </div>
+        </details>
       </div>
       <div id="spotify-import-progress-wrap" class="hidden" style="display: none !important; margin-bottom: 16px; flex-direction: column; align-items: center; gap: 8px;">
         <div id="spotify-import-wavy-container" style="width: 100%;"></div>
@@ -4852,7 +4909,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
     </div>
   </div>
 
-  <div class="toast-container" id="toast-container"></div>
+  <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
   <div class="lossless-warn-badge hidden" id="lossless-warn-badge"></div>
 
   <div id="css-editor" class="css-editor hidden">
@@ -4871,9 +4928,11 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
   
 
   <script src="../../assets/hls.min.js"></script>
+  <script src="../../assets/lottie.min.js" defer></script>
   <script src="audio.js"></script>
   <script src="shapes.js"></script>
   <script src="lyrics-rtl.js"></script>
+  <script src="../shared/search-text.js"></script>
   <script src="track-sort.js"></script>
   <script src="home-cache.js"></script>
   <script src="toast-manager.js"></script>
@@ -4881,56 +4940,7 @@ body:not(.home-next-to-search) .bs-home-circle { display: none !important; }
   <script src="i18n-dict.js"></script>
   <script src="bootstrap-storage.js"></script>
   <script src="m3-palette.js"></script>
-  <script src="parts/app-part-01.js"></script>
-  <script src="parts/app-part-02.js"></script>
-  <script src="parts/app-part-03.js"></script>
-  <script src="parts/app-part-04.js"></script>
-  <script src="parts/app-part-05.js"></script>
-  <script src="parts/app-part-06.js"></script>
-  <script src="parts/app-part-07.js"></script>
-  <script src="parts/app-part-08.js"></script>
-  <script src="parts/app-part-09.js"></script>
-  <script src="parts/app-part-10.js"></script>
-  <script src="parts/app-part-11.js"></script>
-  <script src="parts/app-part-12.js"></script>
-  <script src="parts/app-part-13.js"></script>
-  <script src="parts/app-part-14.js"></script>
-  <script src="parts/app-part-15.js"></script>
-  <script src="parts/app-part-16.js"></script>
-  <script src="parts/app-part-17.js"></script>
-  <script src="parts/app-part-18.js"></script>
-  <script src="parts/app-part-19.js"></script>
-  <script src="parts/app-part-20.js"></script>
-  <script src="parts/app-part-21.js"></script>
-  <script src="parts/app-part-22.js"></script>
-  <script src="parts/app-part-23.js"></script>
-  <script src="parts/app-part-24.js"></script>
-  <script src="parts/app-part-25.js"></script>
-  <script src="parts/app-part-26.js"></script>
-  <script src="parts/app-part-27.js"></script>
-  <script src="parts/app-part-28.js"></script>
-  <script src="parts/app-part-29.js"></script>
-  <script src="parts/app-part-30.js"></script>
-  <script src="parts/app-part-31.js"></script>
-  <script src="parts/app-part-32.js"></script>
-  <script src="parts/app-part-33.js"></script>
-  <script src="parts/app-part-34.js"></script>
-  <script src="parts/app-part-35.js"></script>
-  <script src="parts/app-part-36.js"></script>
-  <script src="parts/app-part-37.js"></script>
-  <script src="parts/app-part-38.js"></script>
-  <script src="parts/app-part-39.js"></script>
-  <script src="parts/app-part-40.js"></script>
-  <script src="parts/app-part-41.js"></script>
-  <script src="parts/app-part-42.js"></script>
-  <script src="parts/app-part-43.js"></script>
-  <script src="parts/app-part-44.js"></script>
-  <script src="parts/app-part-45.js"></script>
-  <script src="parts/app-part-46.js"></script>
-  <script src="parts/app-part-47.js"></script>
-  <script src="parts/app-part-48.js"></script>
-  <script src="parts/app-part-49.js"></script>
-  <script src="parts/app-part-50.js"></script>
+  <script src="app.bundle.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

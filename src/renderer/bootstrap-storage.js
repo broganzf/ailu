@@ -6,6 +6,22 @@ const origSet = Storage.prototype.setItem;
 const origRemove = Storage.prototype.removeItem;
 const origClear = Storage.prototype.clear;
 const origKey = Storage.prototype.key;
+const origLengthGetter = Object.getOwnPropertyDescriptor(Storage.prototype, 'length')?.get;
+
+const ONBOARDING_OVERRIDE_KEYS = new Set([
+  'ailu_welcome_done',
+  'ailu_ui_lang',
+  'ailu_discord_rpc',
+  'ailu_Dynamic_theme',
+  'ailu_lyrics_glow',
+  'ailu_minimize_to_tray',
+  'ailu_welcome_theme',
+  'ailu_welcome_bg',
+  'ailu_show_local',
+  'ailu_custom_bg_enabled',
+  'ailu_no_hand_cursor',
+  'ailu_perf_mode'
+]);
 
 let diskMap = window.electronAPI.storageInitSync();
 let migrated = false;
@@ -25,27 +41,82 @@ try {
 const len = window.localStorage.length;
 for (let i = 0; i < len; i++) {
 const k = origKey.call(window.localStorage, i);
-if (k && !Object.prototype.hasOwnProperty.call(diskMap, k)) {
-diskMap[k] = origGet.call(window.localStorage, k);
+if (k && (!Object.prototype.hasOwnProperty.call(diskMap, k) || ONBOARDING_OVERRIDE_KEYS.has(k))) {
+const v = origGet.call(window.localStorage, k);
+if (diskMap[k] !== v) {
+diskMap[k] = v;
 migrated = true;
+}
 }
 }
 } catch (_) {}
 }
 
+const KEY_PAIR_MAP = {
+  devsize_favorites: 'ailu_favorites',
+  devsize_history: 'ailu_history',
+  devsize_playlists: 'ailu_playlists',
+  devsize_local_tracks: 'ailu_local_tracks',
+  devsize_local_files: 'ailu_local_files',
+  devsize_custom_presets: 'ailu_custom_presets',
+  devsize_discord_rpc: 'ailu_discord_rpc',
+  devsize_ui_scale: 'ailu_ui_scale',
+  devsize_vfx: 'ailu_vfx'
+};
+const KEY_ALIAS_LOOKUP = {};
+for (const [k, v] of Object.entries(KEY_PAIR_MAP)) {
+  KEY_ALIAS_LOOKUP[k] = v;
+  KEY_ALIAS_LOOKUP[v] = k;
+}
+
+for (const [legacyKey, newKey] of Object.entries(KEY_PAIR_MAP)) {
+  if (diskMap[legacyKey] !== undefined) {
+    if (diskMap[newKey] === undefined) {
+      diskMap[newKey] = diskMap[legacyKey];
+    }
+    delete diskMap[legacyKey];
+    migrated = true;
+  }
+}
+
+// Clean up dead lottie cache from storage map
+if (diskMap.ailu_lottie_lib_cache) { delete diskMap.ailu_lottie_lib_cache; migrated = true; }
+
 try { origClear.call(window.localStorage); } catch (_) {}
 window.__AILU_STORAGE_MAP__ = diskMap;
 
 if (migrated) {
-window.electronAPI.storageSaveSync(diskMap);
+window.electronAPI.storageSaveBatch(diskMap);
 }
 
 let flushTimer = null;
+let pendingSet = {};
+let pendingDel = new Set();
+let pendingCleared = false;
+
+function notifyStorageKeyChanged(k) {
+  try {
+    if (typeof window.__ailuOnStorageKeyWrite === 'function') {
+      window.__ailuOnStorageKeyWrite(k);
+    }
+  } catch (_) {}
+}
+
 function flushAsync() {
   if (flushTimer) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
-    window.electronAPI.storageSaveBatch(diskMap);
+    const setObj = pendingSet;
+    const delArr = Array.from(pendingDel);
+    const wasCleared = pendingCleared;
+    pendingSet = {};
+    pendingDel = new Set();
+    pendingCleared = false;
+    if (typeof window.electronAPI.storageSavePatch === 'function') {
+      window.electronAPI.storageSavePatch({ set: setObj, del: delArr, clear: wasCleared });
+    } else {
+      window.electronAPI.storageSaveBatch(diskMap);
+    }
   }, 200);
 }
 window.addEventListener('beforeunload', () => {
@@ -59,17 +130,25 @@ window.addEventListener('beforeunload', () => {
 Storage.prototype.getItem = function(key) {
 if (this === window.localStorage) {
 const k = String(key);
-return Object.prototype.hasOwnProperty.call(diskMap, k) ? diskMap[k] : null;
+if (Object.prototype.hasOwnProperty.call(diskMap, k)) return diskMap[k];
+const alias = KEY_ALIAS_LOOKUP[k];
+if (alias && Object.prototype.hasOwnProperty.call(diskMap, alias)) return diskMap[alias];
+return null;
 }
 return origGet.call(this, key);
 };
 
 Storage.prototype.setItem = function(key, val) {
 if (this === window.localStorage) {
-const k = String(key);
+let k = String(key);
 const v = String(val);
+if (k === 'ailu_lottie_lib_cache') return;
+if (KEY_PAIR_MAP[k]) k = KEY_PAIR_MAP[k];
 if (diskMap[k] === v) return;
 diskMap[k] = v;
+pendingDel.delete(k);
+pendingSet[k] = v;
+notifyStorageKeyChanged(k);
 flushAsync();
 return;
 }
@@ -79,19 +158,36 @@ origSet.call(this, key, val);
 Storage.prototype.removeItem = function(key) {
 if (this === window.localStorage) {
 const k = String(key);
+const alias = KEY_ALIAS_LOOKUP[k];
+let changed = false;
 if (Object.prototype.hasOwnProperty.call(diskMap, k)) {
 delete diskMap[k];
-flushAsync();
+delete pendingSet[k];
+pendingDel.add(k);
+notifyStorageKeyChanged(k);
+changed = true;
 }
+if (alias && Object.prototype.hasOwnProperty.call(diskMap, alias)) {
+delete diskMap[alias];
+delete pendingSet[alias];
+pendingDel.add(alias);
+notifyStorageKeyChanged(alias);
+changed = true;
+}
+if (changed) flushAsync();
 return;
 }
-origRemove.call(this, key);
+return origRemove.call(this, key);
 };
 
 Storage.prototype.clear = function() {
 if (this === window.localStorage) {
 diskMap = {};
 window.__AILU_STORAGE_MAP__ = diskMap;
+pendingSet = {};
+pendingDel = new Set();
+pendingCleared = true;
+notifyStorageKeyChanged('*');
 flushAsync();
 return;
 }
@@ -111,18 +207,15 @@ Object.defineProperty(Storage.prototype, 'length', {
 configurable: true,
 get: function() {
 if (this === window.localStorage) return Object.keys(diskMap).length;
-return 0;
+return origLengthGetter ? origLengthGetter.call(this) : 0;
 }
 });
 } catch (_) {}
-
-window.addEventListener('beforeunload', () => {
-try { window.electronAPI.storageSaveSync(diskMap); } catch (_) {}
-});
 })();
 
 const EXCLUDED_PERSONAL_KEYS = new Set([
-  'devsize_favorites', 'devsize_history', 'devsize_playlists',
+  'ailu_favorites', 'devsize_favorites', 'ailu_history', 'devsize_history',
+  'ailu_playlists', 'devsize_playlists',
   'ailu_local_tracks', 'ailu_local_files', 'devsize_local_tracks', 'devsize_local_files',
   'ailu_saved_albums', 'ailu_search_history_v2', 'ailu_favorite_artists',
   'ailu_unfollowed_artists', 'ailu_artist_meta_cache', 'ailu_daily_mixes',
@@ -131,7 +224,9 @@ const EXCLUDED_PERSONAL_KEYS = new Set([
   'ailu_sidebar_pinned_tracks', 'ailu_pinned_playlists', 'ailu_user_nickname',
   'ailu_user_avatar', 'ailu_lastfm_sk', 'ailu_lastfm_user',
   'ailu_spotify_client_id', 'ailu_owner_profile_backup',
-  'devsize_custom_presets', 'ailu_track_trims', 'ailu_queue_state',
+  'ailu_custom_presets', 'devsize_custom_presets', 'ailu_track_trims', 'ailu_queue_state',
+  'ailu_discord_rpc', 'devsize_discord_rpc', 'ailu_ui_scale', 'devsize_ui_scale',
+  'ailu_vfx', 'devsize_vfx',
   'ailu_track_art', 'ailu_welcome_bg', 'ailu_track_renames',
   'ailu_last_playback_state', 'ailu_sidebar_library_tracks',
   'ailu_blocked_tracks', 'ailu_top_moments', 'ailu_blocked_audio_sources',

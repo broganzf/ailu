@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const logger = require('../../shared/logger');
-const { CACHE_DIR, LIBRARY_DIR } = require('../../shared/platform');
+const { CACHE_DIR } = require('../../shared/platform');
 
 let httpGetJson = null;
 let executeYtDlp = null;
@@ -24,16 +24,19 @@ function initTikTokController(opts = {}) {
 
 async function handleTikTokImport(req, res, inputUrl) {
   const send = (status, body) => {
-    if (res.writableEnded) return;
+    if (res.writableEnded) return true;
     res.writeHead(status, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(body));
+    res.end(JSON.stringify(body));
+    return true;
   };
   const fail = (status, msg) => {
     return send(status || 500, { success: false, error: msg || 'Failed to import TikTok track' });
   };
 
   const rawUrl = String(inputUrl || '').trim();
-  if (!rawUrl) return fail(400, 'Missing TikTok URL');
+  if (!rawUrl || rawUrl.startsWith('-') || !/^https?:\/\//i.test(rawUrl)) {
+    return fail(400, 'Invalid or missing TikTok URL');
+  }
 
   try {
     const data = await httpGetJson(`https://www.tikwm.com/api/?url=${encodeURIComponent(rawUrl)}`, 6000).catch(() => null);
@@ -52,7 +55,6 @@ async function handleTikTokImport(req, res, inputUrl) {
         try {
           const tid = 'tt_' + String(d.id || m.id || crypto.createHash('md5').update(inputUrl).digest('hex').slice(0, 12)).replace(/[^a-zA-Z0-9_-]/g, '');
           const fp = path.join(CACHE_DIR, tid + '.mp3');
-          const fpLib = path.join(LIBRARY_DIR, tid + '.mp3');
           const resp = await fetch(audioUrl, {
             headers: { 'User-Agent': 'Mozilla/5.0' },
             signal: AbortSignal.timeout(10000)
@@ -61,7 +63,6 @@ async function handleTikTokImport(req, res, inputUrl) {
             const buf = Buffer.from(await resp.arrayBuffer());
             if (buf && buf.length > 1000) {
               await fs.promises.writeFile(fp, buf);
-              try { await fs.promises.writeFile(fpLib, buf); } catch (_) {}
               saveTrackMetadata(tid, {
                 id: tid,
                 title: cleanTitle,
@@ -94,7 +95,7 @@ async function handleTikTokImport(req, res, inputUrl) {
       }
     }
 
-    const rawJson = await executeYtDlp(['--no-playlist', '--dump-single-json', '--no-warnings', rawUrl], 12000);
+    const rawJson = await executeYtDlp(['--no-playlist', '--dump-single-json', '--no-warnings', '--', rawUrl], 12000);
     const info = JSON.parse(rawJson);
     const rawInfoTitle = info.track || info.title || 'TikTok Sound';
     const cleanTitle = rawInfoTitle.replace(/#[^\s#]+/g, '').replace(/\s+/g, ' ').trim() || 'TikTok Audio';
@@ -111,12 +112,6 @@ async function handleTikTokImport(req, res, inputUrl) {
     }).catch(() => {});
 
     const cachedFp = await findCachedFile(tid);
-    if (cachedFp) {
-      try {
-        const ext = path.extname(cachedFp);
-        await fs.promises.copyFile(cachedFp, path.join(LIBRARY_DIR, `${tid}${ext}`));
-      } catch (_) {}
-    }
 
     saveTrackMetadata(tid, {
       id: tid,
@@ -138,7 +133,7 @@ async function handleTikTokImport(req, res, inputUrl) {
         duration: dur,
         thumbnail: cover,
         cover,
-        isCached: true,
+        isCached: Boolean(cachedFp),
         isTikTok: true,
         staticAudio: true,
         url: 'http://127.0.0.1:' + getActivePort() + '/api/local-track?id=' + encodeURIComponent(tid),
@@ -150,8 +145,6 @@ async function handleTikTokImport(req, res, inputUrl) {
     return fail(500, err.message || 'TikTok import failed');
   }
 }
-
-
 
 module.exports = {
   initTikTokController,

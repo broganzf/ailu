@@ -1,25 +1,26 @@
-const { BrowserWindow, Menu, session, ipcMain, nativeImage, shell, app, safeStorage } = require('electron');
+const { BrowserWindow, session, ipcMain, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const http = require('http');
 const crypto = require('crypto');
 const { cookieJarHasYtLogin } = require('../shared/platform');
-const {
-  createCodeVerifier,
-  createCodeChallenge,
-  createOAuthState,
-  createAuthorizationUrl,
-  exchangeAuthorizationCode,
-  refreshAccessToken
-} = require('./google-oauth');
-const { fetchYouTubeLibrary } = require('./youtube-data');
+
+function isSafeStorageTrusted() {
+  if (!safeStorage || typeof safeStorage.isEncryptionAvailable !== 'function') return false;
+  if (!safeStorage.isEncryptionAvailable()) return false;
+  if (typeof safeStorage.getSelectedStorageBackend === 'function') {
+    if (safeStorage.getSelectedStorageBackend() === 'basic_text') return false;
+  }
+  return true;
+}
 
 function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
       const YT_COOKIES_FILE = path.join(DATA_DIR, 'yt-cookies.txt');
       const YT_LOGOUT_FLAG = path.join(DATA_DIR, '.yt-logged-out');
       const YT_PROFILE_FILE = path.join(DATA_DIR, 'yt_profile.json');
+      const GOOGLE_OAUTH_FILE = path.join(DATA_DIR, 'google-oauth.enc');
       let youtubeCookieImportPromise = null;
       let youtubePlaybackWindow = null;
+      let activeSignInPromise = null;
 
       function readCachedYoutubeProfile() {
         try {
@@ -35,7 +36,9 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
         try {
           if (profile) {
             fs.mkdirSync(DATA_DIR, { recursive: true });
-            fs.writeFileSync(YT_PROFILE_FILE, JSON.stringify(profile), 'utf8');
+            const tmp = `${YT_PROFILE_FILE}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify(profile), { encoding: 'utf8', mode: 0o600 });
+            fs.renameSync(tmp, YT_PROFILE_FILE);
           }
         } catch (_) {}
       }
@@ -238,7 +241,7 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
           const imported = await exportYoutubeCookiesToDisk().catch(() => false);
           if (imported && hasValidYtCookiesFile()) {
             const user = await fetchYoutubeUserProfile().catch(() => null);
-            safeSend(mainWindow, 'youtube-playback-auth', { success: true, loggedIn: true, user });
+            safeSend(getMainWindow(), 'youtube-playback-auth', { success: true, loggedIn: true, user });
             return { success: true, loggedIn: true, user };
           }
         }
@@ -246,22 +249,18 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
           if (fs.existsSync(YT_LOGOUT_FLAG)) fs.unlinkSync(YT_LOGOUT_FLAG);
         } catch (_) {}
 
-        if (youtubePlaybackWindow && !youtubePlaybackWindow.isDestroyed()) {
-          youtubePlaybackWindow.show();
-          youtubePlaybackWindow.focus();
-          return new Promise((resolve) => {
-            youtubePlaybackWindow.once('closed', async () => {
-              const loggedIn = hasValidYtCookiesFile();
-              const user = loggedIn ? await fetchYoutubeUserProfile().catch(() => null) : null;
-              resolve({ success: loggedIn, loggedIn, user });
-            });
-          });
+        if (activeSignInPromise) {
+          if (youtubePlaybackWindow && !youtubePlaybackWindow.isDestroyed()) {
+            youtubePlaybackWindow.show();
+            youtubePlaybackWindow.focus();
+          }
+          return activeSignInPromise;
         }
 
         const googleSession = session.fromPartition('persist:ailu-google');
         ensureCleanGoogleSession(googleSession);
 
-        return new Promise((resolve) => {
+        activeSignInPromise = new Promise((resolve) => {
           const loginWindow = new BrowserWindow({
             width: 520,
             height: 680,
@@ -273,7 +272,7 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
               nodeIntegration: false,
               contextIsolation: true,
               sandbox: true,
-               preload: undefined
+              preload: undefined
             }
           });
           youtubePlaybackWindow = loginWindow;
@@ -296,6 +295,7 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
           const finishAuth = async () => {
             if (settled) return;
             settled = true;
+            activeSignInPromise = null;
             if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
             const result = await saveYoutubePlaybackCookies().catch(error => ({
               success: false,
@@ -305,7 +305,7 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
             if (result && result.loggedIn) {
               result.user = await fetchYoutubeUserProfile().catch(() => null);
             }
-            safeSend(mainWindow, 'youtube-playback-auth', result);
+            safeSend(getMainWindow(), 'youtube-playback-auth', result);
             resolve(result);
           };
 
@@ -336,7 +336,12 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
               loginWindow.loadURL(targetUrl, { userAgent: CLEAN_LOGIN_UA }).catch(() => {});
               return { action: 'deny' };
             }
-            shell.openExternal(targetUrl);
+            try {
+              const parsed = new URL(String(targetUrl || ''));
+              if (parsed.protocol === 'https:') {
+                shell.openExternal(parsed.toString());
+              }
+            } catch (_) {}
             return { action: 'deny' };
           });
 
@@ -353,6 +358,7 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
             if (!loginWindow.isDestroyed()) loginWindow.loadURL('https://music.youtube.com/', { userAgent: CLEAN_LOGIN_UA }).catch(() => {});
           });
         });
+        return activeSignInPromise;
       }
 
       ipcMain.handle('youtube-playback-status', () => ({
@@ -366,9 +372,12 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
       ipcMain.handle('youtube-playback-logout', async () => {
         try {
           fs.mkdirSync(DATA_DIR, { recursive: true });
-          await fs.promises.writeFile(YT_LOGOUT_FLAG, '1', 'utf8');
+          await fs.promises.writeFile(YT_LOGOUT_FLAG, '1', { encoding: 'utf8', mode: 0o600 });
           await fs.promises.rm(YT_COOKIES_FILE, { force: true });
-          await session.fromPartition('persist:ailu-google').clearStorageData({ storages: ['cookies'] });
+          await fs.promises.rm(YT_PROFILE_FILE, { force: true });
+          await fs.promises.rm(GOOGLE_OAUTH_FILE, { force: true });
+          const googleSession = session.fromPartition('persist:ailu-google');
+          await googleSession.clearStorageData();
           return { success: true, loggedIn: false };
         } catch (error) {
           return { success: false, error: error && error.message ? error.message : 'Could not sign out of YouTube.' };
@@ -389,141 +398,20 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
         return exportCookiesPromise;
       }
 
-      const GOOGLE_OAUTH_FILE = path.join(DATA_DIR, 'google-oauth.enc');
-
       function readGoogleOAuthData() {
         if (!fs.existsSync(GOOGLE_OAUTH_FILE)) return null;
-        if (!safeStorage.isEncryptionAvailable()) {
+        if (!isSafeStorageTrusted()) {
           throw new Error('Secure storage is unavailable on this system');
         }
         return JSON.parse(safeStorage.decryptString(fs.readFileSync(GOOGLE_OAUTH_FILE)));
       }
 
       function writeGoogleOAuthData(data) {
-        if (!safeStorage.isEncryptionAvailable()) {
+        if (!isSafeStorageTrusted()) {
           throw new Error('Secure storage is unavailable on this system');
         }
         fs.mkdirSync(DATA_DIR, { recursive: true });
-        fs.writeFileSync(GOOGLE_OAUTH_FILE, safeStorage.encryptString(JSON.stringify(data)));
-      }
-
-      async function getGoogleAccessToken() {
-        const auth = readGoogleOAuthData();
-        if (!auth || !auth.refreshToken) {
-          throw new Error('Sign in to Google before importing your YouTube library');
-        }
-        if (auth.accessToken && auth.expiresAt > Date.now() + 60000) {
-          return auth.accessToken;
-        }
-        const refreshed = await refreshAccessToken(auth.refreshToken);
-        auth.accessToken = refreshed.access_token;
-        auth.expiresAt = Date.now() + (Number(refreshed.expires_in) || 3600) * 1000;
-        if (refreshed.refresh_token) auth.refreshToken = refreshed.refresh_token;
-        writeGoogleOAuthData(auth);
-        return auth.accessToken;
-      }
-
-      async function startGoogleOAuthLogin() {
-        if (!safeStorage.isEncryptionAvailable()) {
-          throw new Error('Secure storage is unavailable on this system');
-        }
-        const codeVerifier = createCodeVerifier();
-        const state = createOAuthState();
-        const server = http.createServer();
-        await new Promise((resolve, reject) => {
-          server.once('error', reject);
-          server.listen(0, '127.0.0.1', resolve);
-        });
-        const address = server.address();
-        const redirectUri = `http://127.0.0.1:${address.port}`;
-        const authUrl = createAuthorizationUrl({
-          redirectUri,
-          state,
-          codeChallenge: createCodeChallenge(codeVerifier)
-        });
-        let cancelCallback;
-        try {
-          const callback = new Promise((resolve, reject) => {
-            let settled = false;
-            const timeout = setTimeout(() => {
-              finish(new Error('Google sign-in timed out. Complete the authorization in your browser and try again.'));
-            }, 180000);
-            const finish = (error, value) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timeout);
-              server.removeListener('request', onRequest);
-              if (error) reject(error);
-              else resolve(value);
-            };
-            cancelCallback = () => finish(new Error('Google sign-in could not be completed'));
-            const onRequest = (req, res) => {
-              const isLoopback = req.socket.remoteAddress === '127.0.0.1' ||
-                req.socket.remoteAddress === '::ffff:127.0.0.1';
-              if (!isLoopback) {
-                res.writeHead(403);
-                res.end();
-                return;
-              }
-              const requestUrl = new URL(req.url || '/', redirectUri);
-              if (req.method !== 'GET' || requestUrl.pathname !== '/') {
-                res.writeHead(404);
-                res.end();
-                return;
-              }
-              const returnedState = requestUrl.searchParams.get('state') || '';
-              const expected = Buffer.from(state);
-              const actual = Buffer.from(returnedState);
-              if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
-                res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-                res.end('Authorization could not be verified. Return to Ailu and try again.');
-                finish(new Error('Google authorization state did not match'));
-                return;
-              }
-              const providerError = requestUrl.searchParams.get('error');
-              if (providerError) {
-                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-                res.end('<!doctype html><title>Ailu</title><p>Google sign-in was cancelled. You can close this tab and return to Ailu.</p>');
-                finish(new Error(providerError === 'access_denied'
-                  ? 'Google sign-in was cancelled'
-                  : `Google authorization failed: ${providerError}`));
-                return;
-              }
-              const code = requestUrl.searchParams.get('code');
-              if (!code) {
-                res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-                res.end('Google did not return an authorization code. Return to Ailu and try again.');
-                finish(new Error('Google did not return an authorization code'));
-                return;
-              }
-              res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-              res.end('<!doctype html><title>Ailu</title><p>Google account connected. You can close this tab and return to Ailu.</p>');
-              finish(null, { code });
-            };
-            server.on('request', onRequest);
-          });
-          await shell.openExternal(authUrl);
-          const result = await callback;
-          const tokens = await exchangeAuthorizationCode({
-            code: result.code,
-            redirectUri,
-            codeVerifier
-          });
-          if (!tokens.refresh_token) {
-            throw new Error('Google did not provide a refresh token. Revoke Ailu access in your Google account and try again.');
-          }
-          writeGoogleOAuthData({
-            accessToken: tokens.access_token,
-            refreshToken: tokens.refresh_token,
-            expiresAt: Date.now() + (Number(tokens.expires_in) || 3600) * 1000,
-            scope: tokens.scope || ''
-          });
-        } finally {
-          if (cancelCallback) cancelCallback();
-          if (server.listening) {
-            await new Promise(resolve => server.close(resolve));
-          }
-        }
+        fs.writeFileSync(GOOGLE_OAUTH_FILE, safeStorage.encryptString(JSON.stringify(data)), { mode: 0o600 });
       }
 
       ipcMain.handle('google-auth-status', async () => {
@@ -558,7 +446,7 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
         }
         try {
           fs.mkdirSync(DATA_DIR, { recursive: true });
-          fs.writeFileSync(YT_LOGOUT_FLAG, '1', 'utf8');
+          fs.writeFileSync(YT_LOGOUT_FLAG, '1', { encoding: 'utf8', mode: 0o600 });
           if (fs.existsSync(GOOGLE_OAUTH_FILE)) fs.unlinkSync(GOOGLE_OAUTH_FILE);
           if (fs.existsSync(YT_COOKIES_FILE)) fs.unlinkSync(YT_COOKIES_FILE);
           if (fs.existsSync(YT_PROFILE_FILE)) fs.unlinkSync(YT_PROFILE_FILE);
@@ -920,6 +808,8 @@ function registerYouTubeAuthIPC({ DATA_DIR, getMainWindow, safeSend }) {
   return {
     exportYoutubeCookiesToDisk,
     hasValidYtCookiesFile,
+    readGoogleOAuthData,
+    writeGoogleOAuthData,
     YT_LOGOUT_FLAG
   };
 }

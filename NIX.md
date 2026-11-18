@@ -92,7 +92,7 @@ After installing, `ailu` is on your `PATH` and a `Ailu` desktop entry + icon are
 ## Development shell
 
 ```bash
-git clone https://github.com/rootscripts/ailu
+git clone https://github.com/broganzf/ailu
 cd ailu
 nix develop          # nodejs, python3, yt-dlp, ffmpeg
 npm install

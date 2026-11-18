@@ -15,7 +15,7 @@ function initSpotifyImportController(deps) {
 }
 
 const SPOTIFY_PATHFINDER_URL = 'https://api-partner.spotify.com/pathfinder/v1/query';
-const SPOTIFY_FETCH_PLAYLIST_HASH = '8964e8eafb21aa992a7d951d256d83285c04be2105d209262901de70cb97584a';
+const SPOTIFY_FETCH_PLAYLIST_HASH = '21ea11a6ac75a5f3e01fd365d29c18e0a4a8b7dc09f89bbb5d73910190c6acaf';
 
 function pathfinderRequest(accessToken, variables) {
   return new Promise((resolve, reject) => {
@@ -99,6 +99,7 @@ async function fetchFullSpotifyPlaylist(playlistId, accessToken) {
       spotifyUrl: spotifyId ? `https://open.spotify.com/track/${spotifyId}` : '',
       title: (t.name || '').trim(),
       artist: artists.join(', '),
+      album: (t.albumOfTrack?.name || '').trim(),
       duration,
       cover,
       thumbnail: cover,
@@ -111,7 +112,17 @@ async function fetchFullSpotifyPlaylist(playlistId, accessToken) {
 async function trySpotifyWebApi(playlistId) {
   loadSpotifyAuth();
   const auth = getSpotifyAuth();
-  if (!auth.token && !auth.refreshToken) return null;
+  if (!auth.token && !auth.refreshToken && auth.mode !== 'web') return null;
+  if (auth.mode === 'web' && !auth.refreshToken) {
+    try {
+      const spotifyAuthController = require('./spotify-auth.controller');
+      if (typeof spotifyAuthController.fetchPlaylistViaPathfinderAuth === 'function') {
+        const res = await spotifyAuthController.fetchPlaylistViaPathfinderAuth(playlistId);
+        if (res && Array.isArray(res.tracks) && res.tracks.length > 0) return res;
+      }
+    } catch (_) {}
+    return null;
+  }
   try {
     const resp = await spotifyGetWithRetry(`https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}`);
     if (resp.status >= 200 && resp.status < 300) {
@@ -143,6 +154,7 @@ async function trySpotifyWebApi(playlistId) {
           spotifyUrl: spotifyId ? `https://open.spotify.com/track/${spotifyId}` : '',
           title: t.name || '',
           artist: Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : '',
+          album: (t.album?.name || '').trim(),
           duration: t.duration_ms ? Math.round(t.duration_ms / 1000) : undefined,
           cover,
           thumbnail: cover,
@@ -191,13 +203,15 @@ async function handleSpotifyImport(req, res, inputUrl) {
   const m = (inputUrl || '').match(/^(?:(?:https:\/\/)?open\.spotify\.com\/(?:embed\/)?playlist\/|spotify:playlist:)([a-zA-Z0-9]{22})(?:[/?#]|$)/);
   if (!m) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, code: 'spotify_error', error: 'Invalid Spotify playlist URL' }));
+    res.end(JSON.stringify({ success: false, code: 'spotify_error', error: 'Invalid Spotify playlist URL' }));
+    return true;
   }
   const playlistId = m[1];
   const apiResult = await trySpotifyWebApi(playlistId);
   if (apiResult && apiResult.tracks.length) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(apiResult));
+    res.end(JSON.stringify(apiResult));
+    return true;
   }
   const primaryUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
   const retryUa = 'Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0';
@@ -211,24 +225,29 @@ async function handleSpotifyImport(req, res, inputUrl) {
     }
   } catch (err) {
     res.writeHead(500, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, code: 'spotify_error', error: 'Network error connecting to Spotify' }));
+    res.end(JSON.stringify({ success: false, code: 'spotify_error', error: 'Network error connecting to Spotify' }));
+    return true;
   }
 
   if (embedRes.status === 404) {
     res.writeHead(404, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, code: 'spotify_not_found', error: 'Playlist not found' }));
+    res.end(JSON.stringify({ success: false, code: 'spotify_not_found', error: 'Playlist not found' }));
+    return true;
   }
   if (embedRes.status === 403) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, code: 'spotify_forbidden', error: 'Spotify refused request (403)' }));
+    res.end(JSON.stringify({ success: false, code: 'spotify_forbidden', error: 'Spotify refused request (403)' }));
+    return true;
   }
   if (embedRes.status === 429) {
     res.writeHead(429, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, code: 'spotify_rate_limited', error: 'Spotify rate limited (429)' }));
+    res.end(JSON.stringify({ success: false, code: 'spotify_rate_limited', error: 'Spotify rate limited (429)' }));
+    return true;
   }
   if (embedRes.status !== 200) {
     res.writeHead(embedRes.status || 500, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, code: 'spotify_error', error: `Spotify returned status ${embedRes.status}` }));
+    res.end(JSON.stringify({ success: false, code: 'spotify_error', error: `Spotify returned status ${embedRes.status}` }));
+    return true;
   }
 
   try {
@@ -237,14 +256,16 @@ async function handleSpotifyImport(req, res, inputUrl) {
     if (!nextDataMatch) {
       const isPriv = /private/i.test(body);
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, code: isPriv ? 'spotify_forbidden' : 'spotify_error', error: isPriv ? 'Private playlist' : 'Could not parse playlist' }));
+      res.end(JSON.stringify({ success: false, code: isPriv ? 'spotify_forbidden' : 'spotify_error', error: isPriv ? 'Private playlist' : 'Could not parse playlist' }));
+      return true;
     }
 
     const data = JSON.parse(nextDataMatch[1]);
     const pageProps = data?.props?.pageProps;
     if (pageProps?.status === 404) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, code: 'spotify_not_found', error: 'Playlist not found' }));
+      res.end(JSON.stringify({ success: false, code: 'spotify_not_found', error: 'Playlist not found' }));
+      return true;
     }
 
     const entity = pageProps?.state?.data?.entity;
@@ -291,6 +312,7 @@ async function handleSpotifyImport(req, res, inputUrl) {
             spotifyUrl: spotifyId ? `https://open.spotify.com/track/${spotifyId}` : '',
             title: (t.title || t.name || '').trim(),
             artist: (t.subtitle || t.artist || '').trim(),
+            album: (t.album?.name || t.albumName || t.albumOfTrack?.name || '').trim(),
             duration,
             thumbnail: trackCover,
             cover: trackCover,
@@ -320,6 +342,7 @@ async function handleSpotifyImport(req, res, inputUrl) {
                 spotifyUrl: spotifyId ? `https://open.spotify.com/track/${spotifyId}` : '',
                 title: title.trim(),
                 artist: typeof subtitle === 'string' ? subtitle.trim() : '',
+                album: (node.albumOfTrack?.name || node.album?.name || '').trim(),
                 duration: durSec,
                 thumbnail: trackCover,
                 cover: trackCover
@@ -341,20 +364,24 @@ async function handleSpotifyImport(req, res, inputUrl) {
     if (!tracks.length) {
       const isPriv = /private/i.test(body) || /private/i.test(JSON.stringify(pageProps || {}));
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, code: isPriv ? 'spotify_forbidden' : 'spotify_error', error: isPriv ? 'Private playlist' : 'Could not read tracks' }));
+      res.end(JSON.stringify({ success: false, code: isPriv ? 'spotify_forbidden' : 'spotify_error', error: isPriv ? 'Private playlist' : 'Could not read tracks' }));
+      return true;
     }
 
     if (limited && (!Array.isArray(entity?.trackList) || !Number.isInteger(entity.totalCount) || entity.totalCount > entity.trackList.length || entity.trackList.length > 100)) {
       res.writeHead(409, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, code: 'spotify_incomplete', error: 'Spotify exposed only part of this playlist. Connect your account or use Export files.' }));
+      res.end(JSON.stringify({ success: false, code: 'spotify_incomplete', error: 'Spotify exposed only part of this playlist. Connect your account or use Export files.' }));
+      return true;
     }
     const hasMore = false;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, name, cover, tracks, hasMore, total, limited }));
+    return true;
   } catch (err) {
     try { logger.log('error', `Spotify import failed: ${err.message}`); } catch (_) {}
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: false, code: 'spotify_error', error: 'Internal server error' }));
+    return true;
   }
 }
 

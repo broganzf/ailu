@@ -61,7 +61,7 @@ async function handleLastFmRoute(req, res, pathname) {
   const apiKey = hasCustomPair ? String(body.apiKey).trim() : DEFAULT_LFM_KEY;
   const apiSecret = hasCustomPair ? String(body.apiSecret).trim() : DEFAULT_LFM_SECRET;
 
-  if (pathname === '/api/lastfm/token') {
+  if (pathname === '/api/lastfm/token' || pathname === '/api/lastfm/auth') {
     const r = await callLastFmApi({ method: 'auth.getToken', api_key: apiKey }, apiSecret, 'GET');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
@@ -70,7 +70,7 @@ async function handleLastFmRoute(req, res, pathname) {
       authUrl: r.token ? ('https://www.last.fm/api/auth/?api_key=' + encodeURIComponent(apiKey) + '&token=' + encodeURIComponent(r.token)) : '',
       error: r.message || ''
     }));
-    return;
+    return true;
   }
 
   if (pathname === '/api/lastfm/session') {
@@ -82,7 +82,7 @@ async function handleLastFmRoute(req, res, pathname) {
       username: r.session?.name || '',
       error: r.message || ''
     }));
-    return;
+    return true;
   }
 
   if (pathname === '/api/lastfm/mobile-session') {
@@ -99,14 +99,14 @@ async function handleLastFmRoute(req, res, pathname) {
       username: r.session?.name || '',
       error: r.message || ''
     }));
-    return;
+    return true;
   }
 
-  if (pathname === '/api/lastfm/now-playing') {
+  if (pathname === '/api/lastfm/now-playing' || pathname === '/api/lastfm/nowplaying') {
     if (!body.sk || !body.artist || !body.track) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: 'Missing sk/artist/track' }));
-      return;
+      return true;
     }
     const p = { method: 'track.updateNowPlaying', api_key: apiKey, sk: body.sk, artist: body.artist, track: body.track };
     if (body.album) p.album = body.album;
@@ -114,14 +114,14 @@ async function handleLastFmRoute(req, res, pathname) {
     const r = await callLastFmApi(p, apiSecret, 'POST');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: !r.error, data: r, error: r.message || '' }));
-    return;
+    return true;
   }
 
   if (pathname === '/api/lastfm/scrobble') {
     if (!body.sk || !body.artist || !body.track) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: 'Missing sk/artist/track' }));
-      return;
+      return true;
     }
     const p = {
       method: 'track.scrobble',
@@ -136,8 +136,12 @@ async function handleLastFmRoute(req, res, pathname) {
     const r = await callLastFmApi(p, apiSecret, 'POST');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: !r.error, data: r, error: r.message || '' }));
-    return;
+    return true;
   }
+
+  res.writeHead(404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ success: false, error: 'Not found' }));
+  return true;
 }
 
 module.exports = {

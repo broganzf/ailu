@@ -18,13 +18,16 @@
 
           ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
           forceGitDeps = true;
-          npmInstallFlags = [ "--omit=dev" ];
 
-          buildPhase = "true";
+          buildPhase = ''
+            runHook preBuild
+            node scripts/build-renderer.js
+            runHook postBuild
+          '';
 
           installPhase =
             let
-              appDir = "$out/share/riff";
+              appDir = "$out/share/ailu";
               runtimeDeps = pkgs.lib.makeBinPath [ pkgs.yt-dlp pkgs.ffmpeg ];
               desktop = pkgs.makeDesktopItem {
                 name = "Ailu";
@@ -39,11 +42,15 @@
             ''
               runHook preInstall
 
+              npm prune --omit=dev || true
+              rm -f src/storage.json
+              find src -name '*.map' -delete
+
               mkdir -p ${appDir}
-              cp -r src assets package.json node_modules ${appDir}/
+              cp -r src assets vendor package.json node_modules ${appDir}/
 
               mkdir -p $out/bin
-              makeWrapper ${pkgs.electron}/bin/electron $out/bin/riff \
+              makeWrapper ${pkgs.electron}/bin/electron $out/bin/ailu \
                 --add-flags ${appDir}/package.json \
                 --prefix PATH : ${runtimeDeps}
 
@@ -51,14 +58,14 @@
               cp ${desktop}/share/applications/*.desktop $out/share/applications/
 
               mkdir -p $out/share/icons/hicolor/256x256/apps
-              cp ${appDir}/assets/icon.png $out/share/icons/hicolor/256x256/apps/riff.png
+              cp ${appDir}/assets/icon.png $out/share/icons/hicolor/256x256/apps/ailu.png
 
               runHook postInstall
             '';
 
           meta = with pkgs.lib; {
             description = "Ailu - audio player made for humans";
-            homepage = "https://github.com/rootscripts/riff";
+            homepage = "https://github.com/broganzf/ailu";
             license = licenses.mit;
             mainProgram = "ailu";
             platforms = platforms.linux ++ platforms.darwin;

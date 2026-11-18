@@ -21,7 +21,6 @@
 @import url('./styles/components/equalizer.css');
 @import url('./styles/components/ui-pack-1.css');
 @import url('./styles/components/ui-pack-2.css');
-@import url('./styles/components/master-overrides.css');
 @import url('./styles/parts/base-01.css');
 @import url('./styles/parts/base-02.css');
 @import url('./styles/parts/base-03.css');
@@ -38,4 +37,5 @@
 @import url('./styles/parts/base-14.css');
 @import url('./styles/parts/base-15.css');
 @import url('./styles/parts/base-16.css');
+@import url('./styles/components/master-overrides.css');
 @import url('./styles/parts/base-17.css');

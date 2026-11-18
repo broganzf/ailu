@@ -407,7 +407,6 @@ const BUILTIN_UI_DICT = {
     'Search my files': 'Пошук у моїх файлах',
     'Search in Your Library': 'Пошук у вашій медіатеці',
     'Search in your library': 'Пошук у вашій медіатеці',
-    'Search settings...': 'Пошук налаштувань...',
     'Search language...': 'Пошук мови...',
     'Search': 'Пошук',
     'Sort playlist': 'Сортування плейлиста',

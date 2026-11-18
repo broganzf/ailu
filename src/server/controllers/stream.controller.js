@@ -1,14 +1,16 @@
 const scClientCache = new Map();
-let boundMap = (m, max) => m;
+let boundMap = (m) => m;
 "use strict";
 
 const https = require("https");
-const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { isSafeMediaUrl, parseRequestUrl } = require("../utils/network");
+const { probeAndCacheStreamHead, evictStreamHeadEntry } = require("../utils/stream-head-cache");
 
-let logger = console;
+let gvRedirectCache = null;
+let rememberYtContentLength = null;
+
 let streamUrlCache = new Map();
 let streamInfoInflight = new Map();
 let findCachedFile = async () => null;
@@ -38,7 +40,6 @@ let PORT = 38472;
 
 function initStreamController(deps) {
   if (deps.boundMap) boundMap = deps.boundMap;
-  if (deps.logger) logger = deps.logger;
   if (deps.streamUrlCache) streamUrlCache = deps.streamUrlCache;
   if (deps.streamInfoInflight) streamInfoInflight = deps.streamInfoInflight;
   if (deps.findCachedFile) findCachedFile = deps.findCachedFile;
@@ -65,6 +66,8 @@ function initStreamController(deps) {
   if (deps.downloadTrackToDisk) downloadTrackToDisk = deps.downloadTrackToDisk;
   if (deps.ytmusicSearch) ytmusicSearch = deps.ytmusicSearch;
   if (deps.PORT) PORT = deps.PORT;
+  if (deps.gvRedirectCache) gvRedirectCache = deps.gvRedirectCache;
+  if (typeof deps.rememberYtContentLength === 'function') rememberYtContentLength = deps.rememberYtContentLength;
 }
 function isStreamCacheExpired(cached) {
   if (!cached || !cached.timestamp) return true;
@@ -82,6 +85,7 @@ function isStreamCacheExpired(cached) {
 }
 
 function evictStreamCache(rawUrl) {
+  if (rawUrl) evictStreamHeadEntry(rawUrl);
   for (const [k, v] of streamUrlCache.entries()) {
     if (isStreamCacheExpired(v)) {
       streamUrlCache.delete(k);
@@ -93,110 +97,234 @@ function evictStreamCache(rawUrl) {
   }
 }
 
-function verifyStreamPlayable(streamUrl, userAgent, redirectsLeft = 3) {
-  return new Promise((resolve) => {
-    if (!streamUrl || typeof streamUrl !== 'string') return resolve(false);
-    if (streamUrl.includes('.m3u8')) return resolve(true);
-    let settled = false;
-    const done = (ok) => {
-      if (settled) return;
-      settled = true;
-      resolve(ok);
-    };
-    try {
-      const parsed = new URL(streamUrl);
-      const cParam = (parsed.searchParams.get('c') || '').toUpperCase();
-      let ua = userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
-      if (!userAgent) {
-        if (cParam === 'IOS') ua = 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
-        else if (cParam === 'ANDROID_VR') ua = 'com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
-        else if (cParam.startsWith('TVHTML5')) ua = 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36';
-      }
-      const ipParam = parsed.searchParams.get('ip') || '';
-      const ipFamily = ipParam.includes(':') ? 6 : (ipParam.includes('.') ? 4 : 0);
-      const req = https.request(streamUrl, {
-        method: 'GET',
-        agent: keepAliveHttpsAgent,
-        family: ipFamily || 4,
-        timeout: 5000,
-        headers: {
-          'Host': parsed.host,
-          'Range': 'bytes=0-',
-          'User-Agent': ua,
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-us,en;q=0.5'
-        }
-      }, (res) => {
-        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirectsLeft > 0) {
-          res.resume();
-          const nextUrl = new URL(res.headers.location, streamUrl).toString();
-          return verifyStreamPlayable(nextUrl, ua, redirectsLeft - 1).then(done);
-        }
-        if (res.statusCode === 200 || res.statusCode === 206) {
-          res.destroy();
-          return done(true);
-        }
-        res.destroy();
-        return done(false);
-      });
-      req.on('timeout', () => { req.destroy(); done(false); });
-      req.on('error', () => done(false));
-      req.end();
-    } catch (_) {
-      done(false);
-    }
+async function probeAndResolveStream(streamUrl, userAgent, redirectsLeft = 3, signal = undefined) {
+  if (!streamUrl || typeof streamUrl !== 'string') return { ok: false };
+  const res = await probeAndCacheStreamHead(streamUrl, {
+    userAgent,
+    agent: keepAliveHttpsAgent,
+    gvRedirectCache,
+    rememberYtContentLength,
+    redirectsLeft,
+    signal
   });
+  return {
+    ok: Boolean(res && res.ok),
+    finalUrl: (res && res.finalUrl) || streamUrl,
+    statusCode: res && res.statusCode
+  };
 }
-const verifyGoogleVideoStream = verifyStreamPlayable;
+
+function verifyStreamPlayable(streamUrl, userAgent, redirectsLeft = 3, signal = undefined) {
+  return probeAndResolveStream(streamUrl, userAgent, redirectsLeft, signal).then((r) => Boolean(r && r.ok));
+}
 
 let cachedYtVisitorData = '';
 let cachedYtVisitorTs = 0;
-async function getYtVisitorData() {
-  if (cachedYtVisitorData && (Date.now() - cachedYtVisitorTs < 30 * 60 * 1000)) return cachedYtVisitorData;
-  try {
-    const r = await fetch('https://www.youtube.com/sw.js_data', {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' },
-      signal: AbortSignal.timeout(2500)
-    });
-    if (r.ok) {
-      const txt = await r.text();
-      const m = txt.match(/["']([Cgt][a-zA-Z0-9_%-]{10,60})["']/);
-      if (m && m[1]) {
-        cachedYtVisitorData = m[1];
-        cachedYtVisitorTs = Date.now();
-        return cachedYtVisitorData;
+let cachedYtVisitorFailTs = 0;
+let visitorDataInflight = null;
+
+function resetYtVisitorCache() {
+  cachedYtVisitorData = '';
+  cachedYtVisitorTs = 0;
+  cachedYtVisitorFailTs = 0;
+  visitorDataInflight = null;
+}
+
+function refreshYtVisitorDataBg() {
+  if (visitorDataInflight) return visitorDataInflight;
+  visitorDataInflight = new Promise((resolve) => {
+    const req = https.request('https://www.youtube.com/sw.js_data', {
+      method: 'GET',
+      agent: keepAliveHttpsAgent,
+      family: 4,
+      timeout: 2200,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept': '*/*'
       }
-    }
+    }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        cachedYtVisitorFailTs = Date.now();
+        return resolve(cachedYtVisitorData);
+      }
+      let txt = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { if (txt.length < 262144) txt += c; });
+      res.on('end', () => {
+        const m = txt.match(/["']([Cgt][a-zA-Z0-9_%-]{10,60})["']/);
+        if (m && m[1]) {
+          cachedYtVisitorData = m[1];
+          cachedYtVisitorTs = Date.now();
+          cachedYtVisitorFailTs = 0;
+        } else {
+          cachedYtVisitorFailTs = Date.now();
+        }
+        resolve(cachedYtVisitorData);
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      cachedYtVisitorFailTs = Date.now();
+      resolve(cachedYtVisitorData);
+    });
+    req.on('error', () => {
+      cachedYtVisitorFailTs = Date.now();
+      resolve(cachedYtVisitorData);
+    });
+    req.end();
+  }).finally(() => {
+    visitorDataInflight = null;
+  });
+  return visitorDataInflight;
+}
+
+async function getYtVisitorData() {
+  const now = Date.now();
+  if (cachedYtVisitorData && (now - cachedYtVisitorTs < 25 * 60 * 1000)) {
+    return cachedYtVisitorData;
+  }
+  if (cachedYtVisitorData) {
+    refreshYtVisitorDataBg().catch(() => {});
+    return cachedYtVisitorData;
+  }
+  if (cachedYtVisitorFailTs && (now - cachedYtVisitorFailTs < 5 * 60 * 1000)) {
+    return '';
+  }
+  const p = refreshYtVisitorDataBg();
+  return Promise.race([
+    p,
+    new Promise((r) => {
+      const t = setTimeout(() => r(cachedYtVisitorData || ''), 100);
+      if (typeof t.unref === 'function') t.unref();
+    })
+  ]);
+}
+
+function warmStreamingCredentialsAndSockets() {
+  refreshYtVisitorDataBg().catch(() => {});
+  try {
+    const req = https.request('https://music.youtube.com/generate_204', {
+      method: 'HEAD',
+      agent: keepAliveHttpsAgent,
+      family: 4,
+      timeout: 2000
+    }, (res) => { res.resume(); });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => {});
+    req.end();
   } catch (_) {}
-  return cachedYtVisitorData;
+  return Promise.resolve();
+}
+
+let prefetchPausedUntil = 0;
+let prefetchTokens = 3;
+let prefetchLastRefillTs = Date.now();
+let activePrefetchResolves = 0;
+let activeInteractiveResolves = 0;
+
+function tripPrefetchCircuitBreaker(durationMs = 10 * 60 * 1000) {
+  prefetchPausedUntil = Math.max(prefetchPausedUntil, Date.now() + durationMs);
+}
+
+function tryConsumePrefetchToken() {
+  const now = Date.now();
+  if (now < prefetchPausedUntil) return false;
+  if (activeInteractiveResolves > 0 || activePrefetchResolves >= 1) return false;
+  const elapsed = now - prefetchLastRefillTs;
+  if (elapsed >= 3000) {
+    const add = Math.floor(elapsed / 3000);
+    prefetchTokens = Math.min(3, prefetchTokens + add);
+    prefetchLastRefillTs += add * 3000;
+  }
+  if (prefetchTokens < 1) return false;
+  prefetchTokens -= 1;
+  return true;
+}
+
+function getPrefetchState() {
+  return {
+    prefetchPausedUntil,
+    prefetchTokens,
+    activePrefetchResolves,
+    activeInteractiveResolves
+  };
+}
+
+function resetPrefetchState() {
+  prefetchPausedUntil = 0;
+  prefetchTokens = 3;
+  prefetchLastRefillTs = Date.now();
+}
+
+const DEFAULT_YT_CLIENT_HEALTH = {
+  ANDROID: { ewmaLatencyMs: 170, ewmaSuccessRate: 0.96, consecutiveFails: 0, cooldownUntil: 0 },
+  MWEB: { ewmaLatencyMs: 215, ewmaSuccessRate: 0.88, consecutiveFails: 0, cooldownUntil: 0 },
+  TVHTML5_SIMPLY: { ewmaLatencyMs: 230, ewmaSuccessRate: 0.85, consecutiveFails: 0, cooldownUntil: 0 },
+  IOS: { ewmaLatencyMs: 290, ewmaSuccessRate: 0.65, consecutiveFails: 0, cooldownUntil: 0 },
+  TVHTML5: { ewmaLatencyMs: 200, ewmaSuccessRate: 0.92, consecutiveFails: 0, cooldownUntil: 0 }
+};
+
+const ytClientHealth = new Map();
+function resetYtClientHealth() {
+  ytClientHealth.clear();
+  for (const [k, v] of Object.entries(DEFAULT_YT_CLIENT_HEALTH)) {
+    ytClientHealth.set(k, { ...v });
+  }
+}
+resetYtClientHealth();
+
+function recordYtClientOutcome(clientName, ok, latencyMs = 250) {
+  const cur = ytClientHealth.get(clientName) || { ewmaLatencyMs: 240, ewmaSuccessRate: 0.8, consecutiveFails: 0, cooldownUntil: 0 };
+  if (ok) {
+    cur.ewmaLatencyMs = Math.round(cur.ewmaLatencyMs * 0.75 + Math.max(40, latencyMs) * 0.25);
+    cur.ewmaSuccessRate = cur.ewmaSuccessRate * 0.8 + 0.2;
+    cur.consecutiveFails = 0;
+    cur.cooldownUntil = 0;
+  } else {
+    cur.ewmaSuccessRate = cur.ewmaSuccessRate * 0.8;
+    cur.consecutiveFails += 1;
+    if (cur.consecutiveFails >= 3) {
+      cur.cooldownUntil = Date.now() + 5 * 60 * 1000;
+    }
+  }
+  ytClientHealth.set(clientName, cur);
+}
+
+function scoreYtClient(clientName) {
+  const cur = ytClientHealth.get(clientName);
+  if (!cur) return 0.001;
+  return (cur.ewmaSuccessRate * cur.ewmaSuccessRate) / Math.max(80, cur.ewmaLatencyMs);
 }
 
 async function fetchDirectYoutubeStreamServer(videoId, quality = 'medium') {
   const vid = extractYtIdFromAny(videoId);
   if (!vid) return null;
   const visitorData = await getYtVisitorData();
-  const clients = [
+  const baseClients = [
     {
-      clientName: 'IOS',
-      clientVersion: '20.10.4',
-      deviceMake: 'Apple',
-      deviceModel: 'iPhone16,2',
-      userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-      osName: 'iOS',
-      osVersion: '18.3.2.22D60'
+      // SDK-less ANDROID (omits androidSdkVersion) returns GVS-unrestricted progressive itag=18 streams
+      clientName: 'ANDROID',
+      clientVersion: '20.10.38',
+      osName: 'Android',
+      osVersion: '11',
+      userAgent: 'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip'
     },
     {
-      clientName: 'ANDROID_MUSIC',
-      clientVersion: '7.27.52',
-      androidSdkVersion: 34,
-      userAgent: 'com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; en_US; Quest 3) gzip',
-      host: 'music.youtube.com'
+      clientName: 'MWEB',
+      clientVersion: '2.20250311.03.00',
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+    },
+    {
+      clientName: 'TVHTML5_SIMPLY',
+      clientVersion: '1.0',
+      userAgent: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36'
     }
   ];
 
   const authHeaders = getYtAuthHeaders('https://www.youtube.com');
-  if (authHeaders) {
-    clients.unshift({
+  if (authHeaders && Object.keys(authHeaders).length > 0) {
+    baseClients.unshift({
       clientName: 'TVHTML5',
       clientVersion: '7.20250312.16.00',
       userAgent: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36',
@@ -204,34 +332,53 @@ async function fetchDirectYoutubeStreamServer(videoId, quality = 'medium') {
     });
   }
 
-  const extractAudioFromPlayerResponse = (data) => {
+  const now = Date.now();
+  const activeClients = baseClients.filter((c) => (ytClientHealth.get(c.clientName)?.cooldownUntil || 0) <= now);
+  const poolToRank = activeClients.length > 0 ? activeClients : baseClients;
+  const clients = poolToRank
+    .slice()
+    .sort((a, b) => scoreYtClient(b.clientName) - scoreYtClient(a.clientName))
+    .slice(0, 3);
+
+  const extractAudioFromPlayerResponse = (data, client) => {
     if (data.playabilityStatus && data.playabilityStatus.status !== 'OK') {
+      const reason = String(data.playabilityStatus.reason || '');
+      if (data.playabilityStatus.status === 'LOGIN_REQUIRED' && /not a bot/i.test(reason)) {
+        tripPrefetchCircuitBreaker();
+      }
       throw new Error('playability: ' + (data.playabilityStatus.status || 'UNPLAYABLE'));
     }
     const adaptive = (data.streamingData && data.streamingData.adaptiveFormats) || [];
     const muxed = (data.streamingData && data.streamingData.formats) || [];
+    const itag18 = muxed.find(f => f && f.itag === 18 && f.url && !f.signatureCipher && !f.cipher);
+    // Unauthenticated adaptive formats (itag=251/140) without poToken are GVS-capped at ~768KB (~45s) or 403 on open Range,
+    // whereas progressive itag=18 streams 100% full-length without poToken.
+    if (!client.extraHeaders && itag18) {
+      return itag18.url;
+    }
     const allFormats = [...adaptive, ...muxed];
     const audioFormats = allFormats.filter(f => f && f.url && !f.signatureCipher && !f.cipher && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/'));
     if (audioFormats.length > 0) {
-      let pool = audioFormats;
+      const webm = audioFormats.filter(f => f.mimeType.includes('webm') || f.mimeType.includes('opus'));
+      const m4a = audioFormats.filter(f => f.mimeType.includes('mp4') || f.mimeType.includes('m4a'));
+      let pool = webm.length > 0 ? webm : m4a.length > 0 ? m4a : audioFormats;
       if (quality === 'low') {
-        pool.sort((a, b) => (a.bitrate || 0) - (b.bitrate || 0));
-      } else if (quality === 'high' || quality === 'max') {
-        pool.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+        pool = pool.slice().sort((a, b) => (a.bitrate || 0) - (b.bitrate || 0));
       } else {
-        const m4a = audioFormats.filter(f => f.mimeType.includes('mp4') || f.mimeType.includes('m4a'));
-        const webm = audioFormats.filter(f => f.mimeType.includes('webm') || f.mimeType.includes('opus'));
-        pool = m4a.length > 0 ? m4a : webm.length > 0 ? webm : audioFormats;
-        pool.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+        pool = pool.slice().sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
       }
       return pool[0].url;
     }
-    const itag18 = muxed.find(f => f && f.itag === 18 && f.url && !f.signatureCipher && !f.cipher);
     if (itag18) return itag18.url;
     throw new Error('no audio formats');
   };
 
+  const clientAborts = new Map();
+
   const queryClient = async (c) => {
+    const clientAbort = new AbortController();
+    clientAborts.set(c.clientName, clientAbort);
+    const startedAt = Date.now();
     const clientPayload = {
       clientName: c.clientName,
       clientVersion: c.clientVersion,
@@ -268,62 +415,132 @@ async function fetchDirectYoutubeStreamServer(videoId, quality = 'medium') {
       const fetchOpts = {
         method: 'POST',
         headers: reqHeaders,
-        body: bodyPayload
+        body: bodyPayload,
+        signal: AbortSignal.any ? AbortSignal.any([clientAbort.signal, AbortSignal.timeout(2200)]) : AbortSignal.timeout(2200)
       };
-      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-        fetchOpts.signal = AbortSignal.timeout(2200);
+      try {
+        const res = await ailuFetch(targetUrl, fetchOpts);
+        if (res.status === 429) tripPrefetchCircuitBreaker();
+        if (!res.ok) throw new Error('status ' + res.status);
+        const data = await res.json();
+        const chosenUrl = extractAudioFromPlayerResponse(data, c);
+        const probed = await probeAndResolveStream(chosenUrl, c.userAgent, 3, clientAbort.signal);
+        if (!probed.ok) throw new Error(c.clientName + ' 403');
+        recordYtClientOutcome(c.clientName, true, Date.now() - startedAt);
+        return probed.finalUrl || chosenUrl;
+      } catch (err) {
+        if (!clientAbort.signal.aborted) recordYtClientOutcome(c.clientName, false);
+        throw err;
       }
-      const res = await ailuFetch(targetUrl, fetchOpts);
-      if (!res.ok) throw new Error('status ' + res.status);
-      const data = await res.json();
-      const chosenUrl = extractAudioFromPlayerResponse(data);
-      const ok = await verifyStreamPlayable(chosenUrl, c.userAgent);
-      if (!ok) throw new Error(c.clientName + ' 403');
-      return chosenUrl;
     }
 
     return new Promise((resolve, reject) => {
+      if (clientAbort.signal.aborted) return reject(new Error('aborted'));
       const req = https.request({
         hostname: c.host || 'www.youtube.com',
         path: '/youtubei/v1/player?prettyPrint=false',
         method: 'POST',
         agent: keepAliveHttpsAgent,
         family: 4,
-        timeout: 4000,
+        timeout: 3800,
         headers: reqHeaders
       }, (res) => {
+        if (res.statusCode === 429) tripPrefetchCircuitBreaker();
         let raw = '';
         res.setEncoding('utf8');
         res.on('data', chunk => { raw += chunk; });
         res.on('end', async () => {
-          if (res.statusCode !== 200) return reject(new Error('status ' + res.statusCode));
+          if (res.statusCode !== 200) {
+            if (!clientAbort.signal.aborted) recordYtClientOutcome(c.clientName, false);
+            return reject(new Error('status ' + res.statusCode));
+          }
           try {
             const data = JSON.parse(raw);
-            const chosenUrl = extractAudioFromPlayerResponse(data);
-            const ok = await verifyStreamPlayable(chosenUrl, c.userAgent);
-            if (!ok) return reject(new Error(c.clientName + ' 403'));
-            resolve(chosenUrl);
+            const chosenUrl = extractAudioFromPlayerResponse(data, c);
+            const probed = await probeAndResolveStream(chosenUrl, c.userAgent, 3, clientAbort.signal);
+            if (!probed.ok) {
+              if (!clientAbort.signal.aborted) recordYtClientOutcome(c.clientName, false);
+              return reject(new Error(c.clientName + ' 403'));
+            }
+            recordYtClientOutcome(c.clientName, true, Date.now() - startedAt);
+            resolve(probed.finalUrl || chosenUrl);
           } catch (e) {
+            if (!clientAbort.signal.aborted) recordYtClientOutcome(c.clientName, false);
             reject(e);
           }
         });
       });
-      req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
-      req.on('error', reject);
+      const onRaceAbort = () => {
+        req.destroy();
+        reject(new Error('aborted'));
+      };
+      clientAbort.signal.addEventListener('abort', onRaceAbort, { once: true });
+      req.on('close', () => clientAbort.signal.removeEventListener('abort', onRaceAbort));
+      req.on('timeout', () => {
+        req.destroy();
+        if (!clientAbort.signal.aborted) recordYtClientOutcome(c.clientName, false);
+        reject(new Error('timeout'));
+      });
+      req.on('error', (err) => {
+        if (!clientAbort.signal.aborted) recordYtClientOutcome(c.clientName, false);
+        reject(err);
+      });
       req.write(bodyPayload);
       req.end();
     });
   };
 
-  try {
-    return await Promise.any(clients.map(queryClient));
-  } catch (_) {
-    return null;
-  }
+  // Staggered hedge: fire primary client at t=0ms; fire backup at +180ms or immediately on primary failure!
+  return new Promise((resolve) => {
+    let settled = false;
+    let launched = 0;
+    let failed = 0;
+    const timers = [];
+
+    const finish = (url, winnerName = '') => {
+      if (settled) return;
+      settled = true;
+      for (const t of timers) clearTimeout(t);
+      for (const [name, ctrl] of clientAborts.entries()) {
+        if (name !== winnerName) {
+          try { ctrl.abort(); } catch (_) {}
+        }
+      }
+      resolve(url);
+    };
+
+    const launchNext = () => {
+      if (settled || launched >= clients.length) return;
+      const client = clients[launched++];
+      queryClient(client)
+        .then((url) => {
+          if (url) finish(url, client.clientName);
+          else {
+            failed++;
+            if (launched < clients.length) launchNext();
+            else if (failed >= launched) finish(null);
+          }
+        })
+        .catch(() => {
+          failed++;
+          if (launched < clients.length) launchNext();
+          else if (failed >= launched) finish(null);
+        });
+    };
+
+    launchNext();
+    if (clients.length > 1) {
+      timers.push(setTimeout(() => launchNext(), 350));
+    }
+    if (clients.length > 2) {
+      timers.push(setTimeout(() => launchNext(), 700));
+    }
+  });
 }
 
 async function resolveScTranscodingServer(trackObj, cid) {
   if (!trackObj || !trackObj.media || !Array.isArray(trackObj.media.transcodings)) return null;
+  if (trackObj.policy === 'SNIP' || trackObj.monetization_model === 'SUB_HIGH_TIER') return null;
   const list = trackObj.media.transcodings.filter(t => !t.snipped);
   const prog = list.find(t => t.format && t.format.protocol === 'progressive');
   const hls = list.find(t => t.format && t.format.protocol === 'hls' && !/encrypted/i.test(t.format.mime_type || ''));
@@ -340,7 +557,8 @@ async function resolveScTranscodingServer(trackObj, cid) {
 }
 
 let serverScClientId = 'tHVbSbDP4TaoMbPppngv6Tdry83vNbMQ';
-let serverScClientIdTs = 0;
+let serverScClientIdTs = Date.now();
+let scRefreshInflight = null;
 scClientCache.set('clientId', serverScClientId);
 boundMap(scClientCache, 35);
 
@@ -348,26 +566,34 @@ async function refreshSoundCloudClientId(force = false) {
   if (!force && serverScClientId && (Date.now() - serverScClientIdTs < 30 * 60 * 1000)) {
     return serverScClientId;
   }
-  try {
-    const html = await fetch('https://soundcloud.com', {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36' }
-    }).then(r => r.text());
-    const scripts = [...html.matchAll(/src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g)].map(m => m[1]);
-    for (let i = scripts.length - 1; i >= Math.max(0, scripts.length - 5); i--) {
-      try {
-        const js = await fetch(scripts[i]).then(r => r.text());
-        const m = js.match(/client_id\s*[:=]\s*["']([a-zA-Z0-9]{32})["']/);
-        if (m && m[1]) {
-          serverScClientId = m[1];
-          serverScClientIdTs = Date.now();
-          scClientCache.set('clientId', serverScClientId);
-          boundMap(scClientCache, 35);
-          return serverScClientId;
-        }
-      } catch (_) {}
-    }
-  } catch (_) {}
-  return serverScClientId;
+  if (scRefreshInflight) return scRefreshInflight;
+  scRefreshInflight = (async () => {
+    try {
+      const html = await fetch('https://soundcloud.com', {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36' },
+        signal: AbortSignal.timeout(4000)
+      }).then(r => r.text());
+      const scripts = [...html.matchAll(/src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g)].map(m => m[1]);
+      for (let i = scripts.length - 1; i >= Math.max(0, scripts.length - 5); i--) {
+        try {
+          const js = await fetch(scripts[i], { signal: AbortSignal.timeout(3500) }).then(r => r.text());
+          const m = js.match(/client_id\s*[:=]\s*["']([a-zA-Z0-9]{32})["']/);
+          if (m && m[1]) {
+            serverScClientId = m[1];
+            serverScClientIdTs = Date.now();
+            scClientCache.set('clientId', serverScClientId);
+            boundMap(scClientCache, 35);
+            return serverScClientId;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    serverScClientIdTs = Date.now();
+    return serverScClientId;
+  })().finally(() => {
+    scRefreshInflight = null;
+  });
+  return scRefreshInflight;
 }
 
 const refreshServerScClientId = () => refreshSoundCloudClientId(true);
@@ -393,7 +619,7 @@ async function fetchDirectSoundCloudStreamServer(scUrlOrId, queryFallback) {
         if (sr.ok) {
           const sj = await sr.json();
           const col = (sj && Array.isArray(sj.collection)) ? sj.collection : [];
-          const pick = col.find(t => t.policy !== 'SNIP' && t.duration > 30000 && !t.snipped) || col[0];
+          const pick = col.find(t => t.policy !== 'SNIP' && t.monetization_model !== 'SUB_HIGH_TIER' && t.duration > 30000 && !t.snipped);
           if (pick) {
             const u = await resolveScTranscodingServer(pick, cid);
             if (u && !u.includes('/preview/') && !u.includes('cf-preview-media')) return u;
@@ -527,6 +753,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   const bust = Boolean(parsedUrl.query && parsedUrl.query.bust);
   const blockedIds = String(parsedUrl.query?.blocked || '').split(',').map(s => s.trim()).filter(Boolean);
   const forShare = Boolean(parsedUrl.query && parsedUrl.query.forShare === '1');
+  const isPrefetch = Boolean(parsedUrl.query && parsedUrl.query.prefetch === '1');
   const forceYtDlp = Boolean(parsedUrl.query && parsedUrl.query.forceYtDlp === '1');
   const quality = (parsedUrl.query && parsedUrl.query.quality) || 'medium';
   const queryQ = (parsedUrl.query && parsedUrl.query.q) ? String(parsedUrl.query.q).trim() : '';
@@ -536,7 +763,10 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
     cleanId = cleanTrackId(trackUrl.split('v=')[1].split('&')[0]);
   }
   const isRealYtId = Boolean(extractYtIdFromAny(cleanId));
-  if (!isRealYtId && trackUrl && /cand_|dz_|it_|sp_|ym_/i.test(trackUrl)) {
+  if (trackUrl && trackUrl.includes('youtube.com/results?')) {
+    trackUrl = '';
+  }
+  if (!isRealYtId && trackUrl && /cand_|dz_|it_|sp_|ym_|gn_|lfm_/i.test(trackUrl)) {
     trackUrl = '';
   }
 
@@ -551,38 +781,6 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
 
   const meta = { title, artist, duration, thumbnail };
 
-  let cachedFile = (!bust && cleanId) ? await findCachedFile(cleanId) : null;
-  if (!bust && !cachedFile && (title || artist)) {
-    cachedFile = findCachedFileByMeta(title, artist);
-  }
-  if (forceYtDlp && cachedFile) {
-    try { await fs.promises.unlink(cachedFile); } catch (_) {}
-    cachedFile = null;
-  }
-  const downloadedName = (!bust && (title || artist)) ? await findDownloadedFile(title, artist) : null;
-
-  if (!bust && !forShare && cachedFile) {
-    const cachedId = path.basename(cachedFile, path.extname(cachedFile));
-    const data = {
-      success: true,
-      isLocal: true,
-      streamUrl: `http://127.0.0.1:${getActivePort()}/api/local-track?id=${encodeURIComponent(cachedId || cleanId)}`
-    };
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(data));
-  }
-
-  if (!bust && !forShare && downloadedName) {
-    const data = {
-      success: true,
-      isLocal: true,
-      isDownload: true,
-      streamUrl: `http://127.0.0.1:${getActivePort()}/api/downloaded-track?name=${encodeURIComponent(downloadedName)}`
-    };
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(data));
-  }
-
   const cleanArtist = (artist || '').toLowerCase().trim();
   const cleanTitle = (title || '').toLowerCase().trim();
   const metaStreamKey = (cleanArtist && cleanTitle) ? `${cleanArtist}::${cleanTitle}_${quality}` : null;
@@ -592,6 +790,8 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
     if (cleanId) streamUrlCache.delete(cleanId.toLowerCase() + '_' + quality);
     if (metaStreamKey) streamUrlCache.delete(metaStreamKey);
   }
+
+  // 1. Check RAM streamUrlCache & streamInfoInflight FIRST (0ms, zero filesystem syscalls!)
   if (!bust && !forShare && !forceYtDlp && (
     (cacheKey && streamUrlCache.has(cacheKey)) ||
     (cleanId && streamUrlCache.has(cleanId.toLowerCase() + '_' + quality)) ||
@@ -601,6 +801,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
       (cleanId ? streamUrlCache.get(cleanId.toLowerCase() + '_' + quality) : null) ||
       (metaStreamKey ? streamUrlCache.get(metaStreamKey) : null);
     if (cached && !isStreamCacheExpired(cached)) {
+      clearTimeout(deadlineTimer);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(cached.data));
     } else if (cached) {
@@ -613,6 +814,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   if (!bust && !forceYtDlp && streamInfoInflight.has(cacheKey)) {
     const inflightUrl = await streamInfoInflight.get(cacheKey).catch(() => null);
     if (inflightUrl) {
+      clearTimeout(deadlineTimer);
       const isHls = inflightUrl.includes('.m3u8');
       const proxied = 'http://127.0.0.1:' + getActivePort() + '/api/audio-proxy?url=' + encodeURIComponent(inflightUrl);
       const data = {
@@ -628,6 +830,62 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
     }
   }
 
+  // 2. Check local disk cache / downloaded tracks
+  let cachedFile = (!bust && cleanId) ? await findCachedFile(cleanId) : null;
+  if (!bust && !cachedFile && (title || artist)) {
+    cachedFile = findCachedFileByMeta(title, artist);
+  }
+  if (forceYtDlp && cachedFile) {
+    try { await fs.promises.unlink(cachedFile); } catch (_) {}
+    cachedFile = null;
+  }
+  const downloadedName = (!bust && (title || artist)) ? await findDownloadedFile(title, artist) : null;
+
+  if (!bust && !forShare && cachedFile) {
+    clearTimeout(deadlineTimer);
+    const cachedId = path.basename(cachedFile, path.extname(cachedFile));
+    const data = {
+      success: true,
+      isLocal: true,
+      streamUrl: `http://127.0.0.1:${getActivePort()}/api/local-track?id=${encodeURIComponent(cachedId || cleanId)}`
+    };
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(data));
+  }
+
+  if (!bust && !forShare && downloadedName) {
+    clearTimeout(deadlineTimer);
+    const data = {
+      success: true,
+      isLocal: true,
+      isDownload: true,
+      streamUrl: `http://127.0.0.1:${getActivePort()}/api/downloaded-track?name=${encodeURIComponent(downloadedName)}`
+    };
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(data));
+  }
+
+  // 3. Enforce IP-safe server token bucket & quiet-window isolation on speculative prefetches
+  if (isPrefetch) {
+    if (!tryConsumePrefetchToken()) {
+      clearTimeout(deadlineTimer);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, skippedPrefetch: true }));
+    }
+    activePrefetchResolves++;
+  } else {
+    activeInteractiveResolves++;
+  }
+  let slotReleased = false;
+  const releaseResolveSlot = () => {
+    if (slotReleased) return;
+    slotReleased = true;
+    if (isPrefetch) activePrefetchResolves = Math.max(0, activePrefetchResolves - 1);
+    else activeInteractiveResolves = Math.max(0, activeInteractiveResolves - 1);
+  };
+  res.once('close', releaseResolveSlot);
+  res.once('finish', releaseResolveSlot);
+
   if (platform === 'youtube' && (!trackUrl || !trackUrl.startsWith('http')) && cleanId && isRealYtId) {
     trackUrl = `https://www.youtube.com/watch?v=${cleanId}`;
   }
@@ -642,9 +900,9 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   try {
     needYtAuth = false;
     const isYt = platform === 'youtube' || platform === 'ytmusic' || (trackUrl && (trackUrl.includes('youtube.com') || trackUrl.includes('youtu.be')));
-    let ytDlpQualityFormat = 'ba[ext=m4a]/ba[ext=webm]/ba/18/b/best';
-    if (quality === 'low') ytDlpQualityFormat = 'wa[ext=m4a]/wa/ba/18/b/best';
-    else if (quality === 'high' || quality === 'max') ytDlpQualityFormat = 'ba/18/b/best';
+    let ytDlpQualityFormat = hasYtLoginCookies()
+      ? (quality === 'low' ? 'wa[ext=webm]/wa[ext=m4a]/18/234/ba/b/best' : 'ba[acodec=opus]/ba[ext=webm]/ba[ext=m4a]/18/234/ba/b/best')
+      : '18/234/233/ba/b/best';
 
     const audioFormat = (forShare || platform === 'soundcloud' || isSc)
       ? 'http_mp3_128/bestaudio[ext=mp3][protocol^=http][protocol!=http_dash_segments]/bestaudio[ext=m4a][protocol^=http]/bestaudio[protocol=https]/bestaudio/18/best'
@@ -680,33 +938,39 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         sourceMeta: sourceMetaObj || null
       };
       if (resolvedId) data.resolvedId = resolvedId;
-      if (artist && title) {
-        saveTrackSource(artist, title, {
-          resolvedId: finalId || '',
-          url: sourceMetaObj?.url || (finalId && /^[a-zA-Z0-9_-]{11}$/.test(finalId) ? `https://www.youtube.com/watch?v=${finalId}` : (trackUrl || '')),
-          platform: sourceMetaObj?.platform || platform || 'ytmusic',
-          sourceMeta: sourceMetaObj || data.sourceMeta || null
-        });
-      }
       if (cacheKey) streamUrlCache.set(cacheKey, { timestamp: Date.now(), data });
       if (finalId) streamUrlCache.set(finalId.toLowerCase() + '_' + quality, { timestamp: Date.now(), data });
       if (cleanId) streamUrlCache.set(cleanId.toLowerCase() + '_' + quality, { timestamp: Date.now(), data });
       if (metaStreamKey) streamUrlCache.set(metaStreamKey, { timestamp: Date.now(), data });
-      if (!forShare && resolvedStreamUrl) {
+      if (!forShare && !isPrefetch && resolvedStreamUrl) {
         const dlTargetUrl = (resolvedId && /^[a-zA-Z0-9_-]{11}$/.test(resolvedId))
           ? ('https://www.youtube.com/watch?v=' + resolvedId)
           : (sourceMetaObj?.url || trackUrl || '');
         const metaId = getMetaCacheId(artist, title);
-        setTimeout(() => {
+        const diskTimer = setTimeout(() => {
           if (!resolvedStreamUrl.includes('.m3u8')) {
             cacheResolvedStreamToDisk(resolvedStreamUrl, cleanId || metaId, resolvedId || metaId || cleanId, platform, meta).catch(() => {});
           } else if (dlTargetUrl && dlTargetUrl.startsWith('http')) {
             downloadTrackToDisk(dlTargetUrl, resolvedId || metaId || cleanId, sourceMetaObj?.platform || platform, meta).catch(() => {});
           }
-        }, 1200);
+        }, 8000);
+        if (typeof diskTimer.unref === 'function') diskTimer.unref();
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify(data));
+      res.end(JSON.stringify(data));
+      if (artist && title) {
+        setImmediate(() => {
+          try {
+            saveTrackSource(artist, title, {
+              resolvedId: finalId || '',
+              url: sourceMetaObj?.url || (finalId && /^[a-zA-Z0-9_-]{11}$/.test(finalId) ? `https://www.youtube.com/watch?v=${finalId}` : (trackUrl || '')),
+              platform: sourceMetaObj?.platform || platform || 'ytmusic',
+              sourceMeta: sourceMetaObj || data.sourceMeta || null
+            });
+          } catch (_) {}
+        });
+      }
+      return;
     };
 
     const resolveYtCandidateStream = async (candId) => {
@@ -719,11 +983,13 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
           if (s) return s;
         } catch (_) {}
       }
-      try {
-        s = await resolveYtCandidateStreamDlp(candId);
-        if (s) return s;
-      } catch (_) {}
-      if (!s && (q || searchQ)) {
+      if (!isPrefetch) {
+        try {
+          s = await resolveYtCandidateStreamDlp(candId);
+          if (s) return s;
+        } catch (_) {}
+      }
+      if (!s && !isPrefetch && (q || searchQ)) {
         try { s = await fetchDirectSoundCloudStreamServer('', q || searchQ); } catch (_) {}
         if (s) return s;
       }
@@ -736,7 +1002,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
       let s = null;
       const vUrl = `https://www.youtube.com/watch?v=${vid}`;
       const args = [
-        '--no-config', '-g', '--no-warnings', '--no-playlist', '--no-check-certificates',
+        '--no-config', '-g', '--no-warnings', '--no-playlist',
         '-4',
         '--socket-timeout', '10', '--retries', '2',
         '-f', audioFormat || 'bestaudio/best',
@@ -762,7 +1028,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
           needYtAuth = true;
         }
       }
-      if (!s && (q || searchQ)) {
+      if (!s && !isPrefetch && (q || searchQ)) {
         try { s = await fetchDirectSoundCloudStreamServer('', q || searchQ); } catch (_) {}
         if (s) return s;
       }
@@ -774,10 +1040,10 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
       try {
         s = await fetchDirectSoundCloudStreamServer(candUrl || candId, '');
       } catch (_) {}
-      if (!s && candUrl && isSafeMediaUrl(candUrl)) {
+      if (!s && !isPrefetch && candUrl && isSafeMediaUrl(candUrl)) {
         try {
           const args = [
-            '--no-config', '-g', '--no-warnings', '--no-playlist', '--no-check-certificates',
+            '--no-config', '-g', '--no-warnings', '--no-playlist',
             '--socket-timeout', '8', '--retries', '1',
             '-f', audioFormat,
             '--', candUrl
@@ -833,16 +1099,23 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
 
     if (!streamUrl && searchQ) {
       const maxCand = needYtAuth ? 1 : 3;
-      const needScRace = ailuStream ? true : (failedYtIds.size > 0 || !cleanId || !isRealYtId);
+      const needScRace = Boolean(ailuStream || isSc);
       const scFallback = needScRace
         ? fetchDirectSoundCloudStreamServer('', q || searchQ).then(u => u ? { url: u, id: null } : Promise.reject(new Error('no sc')))
         : null;
 
       const ytCandidateResolution = (async () => {
-        const ytmHits = await ytmusicSearch(searchQ, { timeoutMs: 2500, maxRetries: 0, fallback: false }).catch(() => []);
+        let hedgeTimer = null;
+        let hedgedYtPromise = null;
+        const ytmPromise = ytmusicSearch(searchQ, { timeoutMs: 2200, maxRetries: 0, fallback: false }).catch(() => []);
+        hedgeTimer = setTimeout(() => {
+          hedgedYtPromise = directYoutubeSearch(searchQ, false, 8, { skipCacheStat: true }).catch(() => []);
+        }, 350);
+        const ytmHits = await ytmPromise;
+        clearTimeout(hedgeTimer);
         const ytHits = (ytmHits && ytmHits.length >= 2)
           ? []
-          : await directYoutubeSearch(searchQ, false, 10).catch(() => []);
+          : (hedgedYtPromise ? await hedgedYtPromise : await directYoutubeSearch(searchQ, false, 8, { skipCacheStat: true }).catch(() => []));
         const candidates = new Map();
         for (const candidate of [...(ytmHits || []), ...(ytHits || [])]) {
           if (candidate && candidate.id && !failedYtIds.has(candidate.id) && !candidates.has(candidate.id)) {
@@ -855,23 +1128,54 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
           .slice(0, maxCand);
         rankedCandidates.forEach(item => failedYtIds.add(item.cand.id));
         if (!rankedCandidates.length) throw new Error('no yt candidates');
-        for (const { cand } of rankedCandidates) {
+
+        const tryDirectCand = async (cand) => {
+          const fastUrl = await fetchDirectYoutubeStreamServer(cand.id, quality);
+          if (!fastUrl) throw new Error('no direct url');
+          const sourceMetaObj = { id: cand.id, title: cand.title, artist: cand.artist, thumbnail: cand.thumbnail, url: cand.url, platform: cand.platform || 'ytmusic' };
+          return { url: fastUrl, id: cand.id, sourceMeta: sourceMetaObj };
+        };
+
+        // Stagger cand[1] by +160ms behind cand[0] so canonical #1 wins while slow/403 #1 doesn't stall for full timeout!
+        const fastMatch = await new Promise((resolveMatch) => {
+          let doneMatch = false;
+          let idx = 0;
+          let fails = 0;
+          const candTimers = [];
+          const finishMatch = (val) => {
+            if (doneMatch) return;
+            doneMatch = true;
+            for (const ct of candTimers) clearTimeout(ct);
+            resolveMatch(val);
+          };
+          const launchCand = () => {
+            if (doneMatch || idx >= rankedCandidates.length) return;
+            const { cand } = rankedCandidates[idx++];
+            tryDirectCand(cand)
+              .then((resObj) => finishMatch(resObj))
+              .catch(() => {
+                fails++;
+                if (idx < rankedCandidates.length) launchCand();
+                else if (fails >= idx) finishMatch(null);
+              });
+          };
+          launchCand();
+          if (rankedCandidates.length > 1) {
+            candTimers.push(setTimeout(() => launchCand(), 160));
+          }
+        });
+        if (fastMatch) return fastMatch;
+
+        if (!isPrefetch) {
           try {
-            const fastUrl = await fetchDirectYoutubeStreamServer(cand.id, quality);
-            if (fastUrl) {
-              const sourceMetaObj = { id: cand.id, title: cand.title, artist: cand.artist, thumbnail: cand.thumbnail, url: cand.url, platform: cand.platform || 'ytmusic' };
-              return { url: fastUrl, id: cand.id, sourceMeta: sourceMetaObj };
+            const topCand = rankedCandidates[0].cand;
+            const dlpUrl = await resolveYtCandidateStreamDlp(topCand.id);
+            if (dlpUrl) {
+              const sourceMetaObj = { id: topCand.id, title: topCand.title, artist: topCand.artist, thumbnail: topCand.thumbnail, url: topCand.url, platform: topCand.platform || 'ytmusic' };
+              return { url: dlpUrl, id: topCand.id, sourceMeta: sourceMetaObj };
             }
           } catch (_) {}
         }
-        try {
-          const topResolvedUrl = await resolveYtCandidateStream(rankedCandidates[0].cand.id);
-          if (topResolvedUrl) {
-            const cand = rankedCandidates[0].cand;
-            const sourceMetaObj = { id: cand.id, title: cand.title, artist: cand.artist, thumbnail: cand.thumbnail, url: cand.url, platform: cand.platform || 'ytmusic' };
-            return { url: topResolvedUrl, id: cand.id, sourceMeta: sourceMetaObj };
-          }
-        } catch (_) {}
         throw new Error('no yt match');
       })();
 
@@ -888,35 +1192,35 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
       }
       if (bestMatch) return sendStreamResponse(bestMatch.url, bestMatch.id, bestMatch.sourceMeta || null);
 
-      if (!streamUrl) {
+      if (!streamUrl && !scFallback) {
         try {
           streamUrl = await fetchDirectSoundCloudStreamServer('', q || searchQ);
           if (streamUrl) return sendStreamResponse(streamUrl);
         } catch (_) {}
       }
 
-      if (!streamUrl && !needYtAuth) {
+      if (!streamUrl && !needYtAuth && !isPrefetch) {
         try {
           const fbRaw = await runYtDlp([
-            '--no-config', '-g', '--no-warnings', '--no-playlist', '--no-check-certificates',
+            '--no-config', '-g', '--no-warnings', '--no-playlist',
             '-4',
             '--socket-timeout', '8', '--retries', '1',
             '--extractor-args', YT_EXTRACTOR_ARGS || 'youtube:player_client=default,android_vr',
             '-f', 'bestaudio/18/best',
+            '--',
             `ytsearch1:${q || searchQ} audio`
           ], 10000, { quiet: true, noCookies: true });
           const fbLines = fbRaw.trim().split('\n').map(l => l.trim()).filter(l => l.startsWith('http'));
           for (const fbUrl of fbLines) {
-            if (await verifyStreamPlayable(fbUrl)) {
-              streamUrl = fbUrl;
+            const probed = await probeAndResolveStream(fbUrl);
+            if (probed && probed.ok) {
+              streamUrl = probed.finalUrl || fbUrl;
               return sendStreamResponse(streamUrl);
             }
           }
         } catch (_) {}
       }
-    }
-
-    if (!streamUrl) {
+    } else if (!streamUrl && (q || searchQ)) {
       try {
         streamUrl = await fetchDirectSoundCloudStreamServer('', q || searchQ);
         if (streamUrl) return sendStreamResponse(streamUrl);
@@ -932,6 +1236,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
           '--extractor-args', YT_EXTRACTOR_ARGS,
           '--print', '%(webpage_url)s\n%(url)s',
           '-f', 'bestaudio[ext=m4a]/bestaudio',
+          '--',
           'ytsearch1:' + ((artist ? artist + ' - ' : '') + title).trim() + ' audio'
         ], 10000);
         const lines = rawYt.trim().split(String.fromCharCode(10)).map(l => l.trim()).filter(Boolean);
@@ -991,18 +1296,18 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
     isHls: isHls
   };
 
-  const finalId = cleanId;
   if (cacheKey) streamUrlCache.set(cacheKey, { timestamp: Date.now(), data });
   if (cleanId && cleanId !== cacheKey) streamUrlCache.set(cleanId, { timestamp: Date.now(), data });
 
-  if (!forShare && streamUrl) {
-    setTimeout(() => {
+  if (!forShare && !isPrefetch && streamUrl) {
+    const fallbackTimer = setTimeout(() => {
       if (!streamUrl.includes('.m3u8')) {
         cacheResolvedStreamToDisk(streamUrl, cleanId, cleanId, platform, meta).catch(() => {});
       } else {
         downloadTrackToDisk(trackUrl, cleanId, platform, meta).catch(() => {});
       }
-    }, 2000);
+    }, 8000);
+    if (typeof fallbackTimer.unref === 'function') fallbackTimer.unref();
   }
 
   if (res.writableEnded) return;
@@ -1017,7 +1322,18 @@ module.exports = {
   isStreamCacheExpired,
   evictStreamCache,
   verifyStreamPlayable,
+  probeAndResolveStream,
   getYtVisitorData,
+  resetYtVisitorCache,
+  warmStreamingCredentialsAndSockets,
+  getServerScClientIdTs: () => serverScClientIdTs,
+  getYtClientHealth: () => ytClientHealth,
+  resetYtClientHealth,
+  recordYtClientOutcome,
+  tripPrefetchCircuitBreaker,
+  getPrefetchState,
+  resetPrefetchState,
+  isInteractiveResolveActive: () => activeInteractiveResolves > 0,
   fetchDirectYoutubeStreamServer,
   resolveScTranscodingServer,
   fetchDirectSoundCloudStreamServer,

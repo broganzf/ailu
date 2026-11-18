@@ -20,6 +20,8 @@ let isTextExplicit = null;
 let resolveCandidate = null;
 let httpGetJson = null;
 let ytmusicSearch = async () => [];
+let hydrateSavedIdsOnTracks = (tracks) => tracks;
+let enqueueShadowIdHydration = () => {};
 
 function initDiscoveryController(opts = {}) {
   if (opts.fetchYandexRussiaChart) fetchYandexRussiaChart = opts.fetchYandexRussiaChart;
@@ -42,6 +44,8 @@ function initDiscoveryController(opts = {}) {
   if (!ytmusicSearch) {
     try { ytmusicSearch = require('./search.controller').ytmusicSearch; } catch (_) {}
   }
+  if (typeof opts.hydrateSavedIdsOnTracks === 'function') hydrateSavedIdsOnTracks = opts.hydrateSavedIdsOnTracks;
+  if (typeof opts.enqueueShadowIdHydration === 'function') enqueueShadowIdHydration = opts.enqueueShadowIdHydration;
 }
 
 async function handleTopChart(req, res) {
@@ -50,7 +54,8 @@ async function handleTopChart(req, res) {
   const cached = serverCountryChartCache.get(country);
   if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0 && Date.now() - cached.ts < 30 * 60 * 1000) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, country, tracks: cached.tracks }));
+    res.end(JSON.stringify({ success: true, country, tracks: cached.tracks }));
+    return true;
   }
 
   const loadJob = async () => {
@@ -102,6 +107,13 @@ async function handleTopChart(req, res) {
     if (!track.platform) track.platform = 'ytmusic';
   });
 
+  hydrateSavedIdsOnTracks(tracks);
+  enqueueShadowIdHydration(tracks, async (t) => {
+    const q = `${t.artist || ''} - ${t.title || ''}`.trim();
+    const hits = await ytmusicSearch(q, { limit: 1, timeoutMs: 2500, maxRetries: 0, fallback: false }).catch(() => []);
+    return hits && hits[0] ? hits[0] : null;
+  }, 8);
+
   if (tracks.length > 0) {
     serverCountryChartCache.set(country, { ts: Date.now(), tracks });
     boundMap(serverCountryChartCache, 25);
@@ -109,6 +121,7 @@ async function handleTopChart(req, res) {
 
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ success: true, country, tracks }));
+  return true;
 }
 
 async function handleTrending(req, res) {
@@ -121,7 +134,7 @@ async function handleTrending(req, res) {
   if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0 && Date.now() - cached.ts < 30 * 60 * 1000) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, tracks: cached.tracks }));
-    return;
+    return true;
   }
 
   const CIS_SCENE_ARTISTS = ['Платина', 'Toxi$', 'Kai Angel', '9mice', 'FRIENDLY THUG 52 NGG', 'ALBLAK 52', 'kizaru', 'OG Buda', 'MAYOT', 'тёмный принц', 'd2s1', 'madk1d', 'Урал Гайсин', 'BUSHIDO ZHO', 'Heronwater', 'LOVV66', 'SODA LUV', ' SALUKI', 'Скриптонит', 'Три дня дождя', 'Пошлая Молли', 'Автостопом по фазе сна', 'shadowraze', 'zxcursed', 'uglystephan', 'Scally Milano', 'OBLADAET', 'Markul'];
@@ -269,12 +282,20 @@ async function handleTrending(req, res) {
     if (!track.platform) track.platform = 'ytmusic';
   });
 
+  hydrateSavedIdsOnTracks(tracks);
+  enqueueShadowIdHydration(tracks, async (t) => {
+    const q = `${t.artist || ''} - ${t.title || ''}`.trim();
+    const hits = await ytmusicSearch(q, { limit: 1, timeoutMs: 2500, maxRetries: 0, fallback: false }).catch(() => []);
+    return hits && hits[0] ? hits[0] : null;
+  }, 8);
+
   if (tracks && tracks.length > 0) {
     serverTrendingCache[cacheKey] = { ts: Date.now(), tracks };
     boundMap(serverTrendingCache, 35);
   }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ success: true, tracks: tracks || [] }));
+  return true;
 }
 
 
@@ -285,20 +306,22 @@ async function handleHotPicks(req, res, parsedUrl) {
   if (hotPicksCache.promise) {
     const outcome = await hotPicksCache.promise;
     res.writeHead(outcome.status, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(outcome.body.success ? {
+    res.end(JSON.stringify(outcome.body.success ? {
       success: true,
       title: outcome.body.title,
       tracks: outcome.body.tracks.slice(0, limit)
     } : outcome.body));
+    return true;
   }
 
   if (hotPicksCache.data && Date.now() < hotPicksCache.expires) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({
+    res.end(JSON.stringify({
       success: true,
       title: hotPicksCache.data.title,
       tracks: hotPicksCache.data.tracks.slice(0, limit)
     }));
+    return true;
   }
 
   let resolveLookup;
@@ -309,7 +332,8 @@ async function handleHotPicks(req, res, parsedUrl) {
     outcome = { status, body };
     resolveLookup(outcome);
     res.writeHead(status, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(body));
+    res.end(JSON.stringify(body));
+    return true;
   };
 
   try {

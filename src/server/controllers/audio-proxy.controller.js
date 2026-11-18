@@ -3,6 +3,10 @@
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
+const { isPrivateHost } = require('../utils/network');
+const { getStreamHeadEntry, evictStreamHeadEntry, serveFromHeadThenTail } = require('../utils/stream-head-cache');
+
+const isGoogleVideoHost = (h) => h === 'googlevideo.com' || h.endsWith('.googlevideo.com');
 
 let logger = console;
 let keepAliveHttpsAgent = undefined;
@@ -28,7 +32,8 @@ const GV_UA = {
   ANDROID_MUSIC: 'com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; en_US; Quest 3) gzip',
   TV: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36',
   ANDROID_TESTSUITE: 'com.google.android.youtube/1.9 (Linux; U; Android 11; en_US) gzip',
-  ANDROID: 'com.google.android.youtube/19.44.38 (Linux; U; Android 14; en_US; sdk_gphone64_x86_64 Build/UE1A.230829.036) gzip',
+  ANDROID: 'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+  MWEB: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
   WEB: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 };
 function googleVideoUserAgent(parsed) {
@@ -38,7 +43,8 @@ function googleVideoUserAgent(parsed) {
   if (c.startsWith('TVHTML5')) return GV_UA.TV;
   if (c === 'ANDROID_TESTSUITE') return GV_UA.ANDROID_TESTSUITE;
   if (c.startsWith('ANDROID')) return GV_UA.ANDROID;
-  if (c === 'WEB' || c === 'WEB_REMIX' || c === 'MWEB') return GV_UA.WEB;
+  if (c === 'MWEB') return GV_UA.MWEB;
+  if (c === 'WEB' || c === 'WEB_REMIX') return GV_UA.WEB;
   return GV_UA.IOS;
 }
 
@@ -161,11 +167,156 @@ async function handleGoogleVideoChunkedProxy(req, res, targetUrl, initialUrl) {
 
 const gvRedirectCache = new Map();
 
+async function pipeUpstreamRangeNoHeaders(req, res, tailUrl, startByte, endByte, initialUrl, redirectsLeft = 3) {
+  if (res.writableEnded || res.destroyed) return;
+  let parsed;
+  try {
+    parsed = new URL(tailUrl);
+  } catch (_) {
+    try { res.destroy(); } catch (_) {}
+    return;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    try { res.destroy(); } catch (_) {}
+    return;
+  }
+  const hostLower = (parsed.hostname || '').toLowerCase();
+  if (await isPrivateHost(hostLower)) {
+    try { res.destroy(); } catch (_) {}
+    return;
+  }
+
+  const forward = {
+    host: parsed.host,
+    Range: `bytes=${startByte}-${endByte}`
+  };
+  if (req.headers['accept'] !== undefined) forward['accept'] = req.headers['accept'];
+  else forward['accept'] = '*/*';
+  if (req.headers['accept-language'] !== undefined) forward['accept-language'] = req.headers['accept-language'];
+
+  const isGv = isGoogleVideoHost(hostLower);
+  if (isGv) {
+    const cParam = (parsed.searchParams.get('c') || '').toUpperCase();
+    forward['user-agent'] = googleVideoUserAgent(parsed);
+    if ((cParam === 'WEB' || cParam === 'WEB_REMIX' || cParam === 'TVHTML5') && YT_COOKIES_FILE && fs.existsSync(YT_COOKIES_FILE)) {
+      const authHdrs = getYtAuthHeaders();
+      if (authHdrs && authHdrs.Cookie) forward['cookie'] = authHdrs.Cookie;
+    }
+  } else {
+    forward['user-agent'] = req.headers['user-agent'] || GV_UA.WEB;
+  }
+
+  const ipParam = parsed.searchParams.get('ip') || '';
+  const ipFamily = ipParam.includes(':') ? 6 : (ipParam.includes('.') ? 4 : 0);
+  const client = parsed.protocol === 'https:' ? https : http;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let proxyReq = null;
+    let activeProxyRes = null;
+
+    const onEarlyClose = () => {
+      if (!res.writableEnded) {
+        try { activeProxyRes && activeProxyRes.destroy(); } catch (_) {}
+        try { proxyReq && proxyReq.destroy(); } catch (_) {}
+      }
+      finish();
+    };
+
+    const cleanup = () => {
+      req.removeListener('close', onEarlyClose);
+      req.removeListener('error', onEarlyClose);
+      res.removeListener('close', onEarlyClose);
+      res.removeListener('error', onEarlyClose);
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+
+    const evictAndDestroy = () => {
+      if (initialUrl) {
+        evictStreamCache(initialUrl);
+        evictStreamHeadEntry(initialUrl);
+      }
+      evictStreamCache(tailUrl);
+      evictStreamHeadEntry(tailUrl);
+      try { res.destroy(); } catch (_) {}
+      finish();
+    };
+
+    req.once('close', onEarlyClose);
+    req.once('error', onEarlyClose);
+    res.once('close', onEarlyClose);
+    res.once('error', onEarlyClose);
+
+    try {
+      proxyReq = client.request(tailUrl, {
+        method: 'GET',
+        family: isGv ? (ipFamily || 4) : 4,
+        agent: parsed.protocol === 'https:' ? keepAliveHttpsAgent : undefined,
+        headers: forward
+      }, (proxyRes) => {
+        activeProxyRes = proxyRes;
+        if (res.writableEnded || res.destroyed) {
+          proxyRes.destroy();
+          return finish();
+        }
+        if ([301, 302, 303, 307, 308].includes(proxyRes.statusCode) && proxyRes.headers.location && redirectsLeft > 0) {
+          proxyRes.resume();
+          let nextUrl;
+          try {
+            nextUrl = new URL(proxyRes.headers.location, tailUrl).toString();
+          } catch (_) {
+            return evictAndDestroy();
+          }
+          if (initialUrl) {
+            gvRedirectCache.set(initialUrl, nextUrl);
+            boundMap(gvRedirectCache, 100);
+          }
+          cleanup();
+          settled = true;
+          pipeUpstreamRangeNoHeaders(req, res, nextUrl, startByte, endByte, initialUrl, redirectsLeft - 1).then(resolve);
+          return;
+        }
+        if (proxyRes.statusCode !== 206 && proxyRes.statusCode !== 200) {
+          proxyRes.resume();
+          return evictAndDestroy();
+        }
+        proxyRes.once('end', finish);
+        proxyRes.once('error', evictAndDestroy);
+        proxyRes.pipe(res);
+      });
+
+      proxyReq.setTimeout(120000, () => {
+        proxyReq.destroy(new Error('Tail proxy timeout'));
+      });
+      proxyReq.once('error', () => {
+        if (!settled) evictAndDestroy();
+      });
+      proxyReq.end();
+    } catch (_) {
+      evictAndDestroy();
+    }
+  });
+}
+
 async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl = null) {
+  if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405);
+    return res.end('Method not allowed');
+  }
   const initialUrl = origUrl || targetUrl;
   if (!targetUrl) {
     res.writeHead(400);
     return res.end('Missing url');
+  }
+  const headEntry = getStreamHeadEntry(targetUrl) || (gvRedirectCache.has(targetUrl) ? getStreamHeadEntry(gvRedirectCache.get(targetUrl)) : null);
+  if (headEntry && headEntry.totalSize > 0) {
+    return serveFromHeadThenTail(headEntry, req, res, (tailUrl, startByte, endByte) => pipeUpstreamRangeNoHeaders(req, res, tailUrl, startByte, endByte, initialUrl));
   }
   try {
     let parsed;
@@ -189,7 +340,7 @@ async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl 
       return res.end('Unsupported protocol');
     }
     const hostLower = (parsed.hostname || '').toLowerCase();
-    if (hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '::1') {
+    if (await isPrivateHost(hostLower)) {
       res.writeHead(403);
       return res.end('Blocked target');
     }
@@ -200,7 +351,8 @@ async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl 
       if (req.headers[key] !== undefined) forward[key] = req.headers[key];
     }
 
-    if (hostLower.endsWith('googlevideo.com')) {
+    const isGv = isGoogleVideoHost(hostLower);
+    if (isGv) {
       if (!forward['range']) {
         forward['range'] = 'bytes=0-';
       }
@@ -216,9 +368,8 @@ async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl 
 
     const ipParam = parsed.searchParams.get('ip') || '';
     const ipFamily = ipParam.includes(':') ? 6 : (ipParam.includes('.') ? 4 : 0);
-    const isGv = hostLower.endsWith('googlevideo.com');
     const proxyReq = client.request(targetUrl, {
-      method: req.method,
+      method: req.method || 'GET',
       family: isGv ? (ipFamily || 4) : 4,
       agent: parsed.protocol === 'https:' ? keepAliveHttpsAgent : undefined,
       headers: forward
@@ -235,21 +386,12 @@ async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl 
         return handleAudioProxy(req, res, nextUrl, redirectsLeft - 1, initialUrl);
       }
       if (proxyRes.statusCode >= 400) {
-        if (proxyRes.statusCode === 403 && isGv && (!req._gvRetries || req._gvRetries < 3)) {
-          req._gvRetries = (req._gvRetries || 0) + 1;
-          proxyRes.resume();
-          const retryTimer = setTimeout(() => {
-            if (!res.writableEnded && !res.destroyed) {
-              handleAudioProxy(req, res, targetUrl, redirectsLeft, initialUrl);
-            }
-          }, 1200);
-          res.once('close', () => clearTimeout(retryTimer));
-          return;
-        }
         try { logger.log('warn', 'audio-proxy upstream ' + proxyRes.statusCode + ' host=' + parsed.hostname + ' c=' + (parsed.searchParams.get('c') || 'none')); } catch (_) {}
         if (proxyRes.statusCode === 403 || proxyRes.statusCode === 410) {
           evictStreamCache(initialUrl);
           evictStreamCache(targetUrl);
+          evictStreamHeadEntry(initialUrl);
+          evictStreamHeadEntry(targetUrl);
         }
         proxyRes.resume();
         res.writeHead(502, { 'Access-Control-Allow-Origin': '*' });
@@ -290,11 +432,7 @@ async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl 
         try { proxyReq.destroy(); } catch (e) {}
       }
     });
-    if (req.method === 'GET' || req.method === 'HEAD' || req.readableEnded) {
-      proxyReq.end();
-    } else {
-      req.pipe(proxyReq);
-    }
+    proxyReq.end();
   } catch (e) {
     if (!res.headersSent) {
       res.writeHead(500, { 'Access-Control-Allow-Origin': '*' });
@@ -309,6 +447,7 @@ module.exports = {
   initAudioProxyController,
   googleVideoUserAgent,
   handleGoogleVideoChunkedProxy,
+  pipeUpstreamRangeNoHeaders,
   handleAudioProxy,
   gvRedirectCache,
   GV_UA

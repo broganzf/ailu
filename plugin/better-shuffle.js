@@ -11,7 +11,7 @@ if (!Ailu.shuffle || !Ailu.queue || !Ailu.api || !Ailu.library) {
 
 const MODES = ['classic', 'spotify', 'smart'];
 const NAMES = {
-  classic: 'Classic shuffle (Riff default)',
+  classic: 'Classic shuffle (Ailu default)',
   spotify: 'Spotify-style shuffle',
   smart: 'Smart shuffle'
 };
@@ -285,20 +285,31 @@ const removeStyle = Ailu.addStyle(
 );
 const btn = Ailu.query('#btn-shuffle');
 const origTitle = btn ? btn.title : '';
-function paint() {
-  if (!btn) return;
-  btn.setAttribute('data-shuffle-mode', mode);
-  btn.title = NAMES[mode] + ' (right-click to change)';
+function paint(target) {
+  const b = target || btn || Ailu.query('#btn-shuffle');
+  if (!b) return;
+  b.setAttribute('data-shuffle-mode', mode);
+  b.title = NAMES[mode] + ' (right-click to change)';
 }
 const onContext = (e) => {
   e.preventDefault();
   mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
   Ailu.storage.set('mode', mode);
   S = null;
-  paint();
+  paint(e && e.currentTarget && e.currentTarget.setAttribute ? e.currentTarget : null);
   Ailu.toast(NAMES[mode], 'info');
 };
+const onDocContext = (e) => {
+  if (e && e.defaultPrevented) return;
+  const t = e && e.target && typeof e.target.closest === 'function' ? e.target.closest('#btn-shuffle') : null;
+  if (!t || t === btn) return;
+  onContext(e);
+  paint(t);
+};
 if (btn) btn.addEventListener('contextmenu', onContext);
+if (typeof document !== 'undefined' && document && typeof document.addEventListener === 'function') {
+  document.addEventListener('contextmenu', onDocContext);
+}
 paint();
 
 return {
@@ -307,6 +318,9 @@ return {
     offTrack();
     removeStyle();
     if (audio && audio.removeEventListener) audio.removeEventListener('timeupdate', onTime);
+    if (typeof document !== 'undefined' && document && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('contextmenu', onDocContext);
+    }
     if (btn) {
       btn.removeEventListener('contextmenu', onContext);
       btn.removeAttribute('data-shuffle-mode');

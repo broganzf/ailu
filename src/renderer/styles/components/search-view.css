@@ -187,7 +187,7 @@ body.perf [class*="mesh"], body.perf #mesh-gradient, body.perf .bg-mesh-layer, b
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   overscroll-behavior-x: contain;
   padding: 4px 0 12px 0;
 }

@@ -1,4 +1,4 @@
-
+#!/usr/bin/env node
 
 const http = require('http');
 
@@ -80,7 +80,8 @@ function renderNonLatin(word, cols, rows) {
 }
 
 function renderWord(rawWord) {
-  const cleanWord = rawWord.replace(/[,.!?:;"'()[\]«»—–-、。「」]/g, '').trim();
+  const stripped = String(rawWord || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '');
+  const cleanWord = stripped.replace(/[,.!?:;"'()[\]«»—–-、。「」]/g, '').trim();
 
   if (!cleanWord) return;
 
@@ -99,13 +100,28 @@ function renderWord(rawWord) {
 function startStream() {
   process.stdout.write('\x1b[?25l');
   process.stdout.write('\x1b[2J\x1b[H');
-  console.log('\x1b[90m[Ailu CLI] Awaiting real-time lyrics stream...\x1b[0m');
+  if (cfonts) {
+    try {
+      cfonts.say('AILU', {
+        font: 'block',
+        align: 'center',
+        colors: ['magenta', 'cyan'],
+        background: 'transparent',
+        letterSpacing: 1,
+        lineHeight: 1,
+        space: false
+      });
+    } catch (_) {}
+  }
+  console.log('\x1b[38;2;158;107;255m   === Ailu Desktop Audio Suite - Synced Karaoke ===\x1b[0m');
+  console.log('\x1b[90m   [Ailu CLI] Awaiting real-time lyrics stream...\x1b[0m\n');
 
   const req = http.get(streamUrl(), (res) => {
     let buffer = '';
 
     res.on('data', (chunk) => {
       buffer += chunk.toString();
+      if (buffer.length > 65536) buffer = buffer.slice(-32768);
       const parts = buffer.split('\n\n');
       buffer = parts.pop();
 
@@ -140,6 +156,9 @@ function startStream() {
   });
 }
 
+process.on('exit', () => {
+  try { process.stdout.write('\x1b[?25h'); } catch (_) {}
+});
 process.on('SIGINT', () => {
   process.stdout.write('\x1b[?25h\x1b[2J\x1b[H');
   process.exit(0);

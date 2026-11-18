@@ -146,7 +146,7 @@ body:not(.home-spotify) #sp-home { display: none; }
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   overscroll-behavior-x: contain;
   padding: 0 0 4px 0;
 }
@@ -216,10 +216,6 @@ body.perf .sp-tile, body.perf .sp-card { transition: none !important; }
 .fav-artist-card:active,
 .carousel-card:active,
 .carousel-item:active,
-.sp-row *:active,
-.sp-quick *:active,
-.sp-row-tracks *:active,
-.horizontal-scroll *:active,
 .sp-card-cover:active,
 .sp-tile-cover:active {
   box-shadow: none !important;

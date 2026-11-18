@@ -85,14 +85,12 @@ body.perf .ota-btn-ignore {
 .ota-update-notes {
   max-height: 224px;
   overflow-y: auto;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   padding-right: 6px;
   padding-bottom: 32px;
   font-size: 14.5px;
   line-height: 1.45;
   color: rgba(243, 239, 247, 0.9);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
 }
 .ota-update-notes::-webkit-scrollbar {
   width: 0px;
@@ -366,7 +364,7 @@ body:is(.has-custom-bg, .has-video-bg) .bg-mesh-layer {
   display: none !important;
 }
 
-body:is(.has-custom-bg, .has-video-bg, .cover-bg-on) .sidebar {
+body:is(.has-custom-bg, .has-video-bg) .sidebar {
   background: var(--panel-bg) !important;
   backdrop-filter: blur(24px) saturate(140%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(140%) !important;

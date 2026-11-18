@@ -270,7 +270,8 @@
       #album-tracks-list .track-row:not(:hover) .track-row-actions,
       #search-tracks-list .track-row:not(:hover) .track-row-actions,
       .search-top-songs-list .track-row:not(:hover) .track-row-actions {
-        display: none !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
       }
       #album-tracks-list .track-row {
         gap: 12px !important;
@@ -845,5 +846,23 @@
       .sp-cat-cards-grid.hidden,
       #sp-cat-tracks-list.hidden {
         display: none !important;
+      }
+
+      /* Offscreen view performance containment */
+      .content-view:not(.active) {
+        contain: layout paint;
+        content-visibility: hidden;
+      }
+
+      /* Eco Mode quick toggle styling */
+      #btn-eco-mode {
+        transition: color 150ms ease, background-color 150ms ease, transform 150ms ease;
+      }
+      #btn-eco-mode:hover {
+        color: var(--md-sys-color-primary, #a8c7fa);
+        transform: scale(1.08);
+      }
+      body.perf #btn-eco-mode {
+        color: #38ef7d !important;
       }
     

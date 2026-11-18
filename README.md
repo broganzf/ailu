@@ -1,5 +1,4 @@
 > [!NOTE]
-> **Domain Note**: The website link (`https://riff.hs.vc`) is kept for reference until the new Ailu web domain is deployed.  
 > Official Telegram: [t.me/getailu](https://t.me/getailu)
 
 <p align="center">
@@ -24,8 +23,8 @@
     <img src="https://img.shields.io/badge/Telegram-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white" height="36" alt="Telegram">
   </a>
   &nbsp;
-  <a href="https://riff.hs.vc">
-    <img src="https://img.shields.io/badge/Legacy_Site-1F2328?style=for-the-badge&logo=open-webui&logoColor=white" height="36" alt="Legacy Website">
+  <a href="https://github.com/broganzf/ailu/releases">
+    <img src="https://img.shields.io/badge/Releases-1F2328?style=for-the-badge&logo=github&logoColor=white" height="36" alt="Ailu Releases">
   </a>
 </p>
 

@@ -1,3 +1,4 @@
+/* global spChkLikes2, spChkPlaylists2, spotifyStatus, closeSpotifyImportModal, showImportSpinnerToast, dismissImportSpinnerToast, spotifyHeaders, runSpotifyImport, deduplicateSidebarNavIcons */
 window.__getDpr = () => window.devicePixelRatio || 1;
 
 function dismissBootSkeleton() {
@@ -70,11 +71,24 @@ try {
     if (!token) return;
     const origFetch = window.fetch ? window.fetch.bind(window) : null;
     if (!origFetch) return;
+    const isLocalApiUrl = (raw) => {
+      if (typeof raw !== 'string' || raw.indexOf('/api/') === -1) return false;
+      if (raw.startsWith('/api/')) return true;
+      try {
+        const base = (typeof window !== 'undefined' && window.location && window.location.href) || 'http://127.0.0.1';
+        const u = new URL(raw, base);
+        if (u.protocol !== 'http:') return false;
+        if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost' && u.hostname !== '[::1]') return false;
+        return u.pathname.startsWith('/api/');
+      } catch (e) {
+        return false;
+      }
+    };
     window.__ailuFetchPatched = true;
     window.fetch = function (input, init) {
       try {
         const raw = typeof input === 'string' ? input : (input && input.url) || '';
-        if (raw.indexOf('/api/') !== -1) {
+        if (isLocalApiUrl(raw)) {
           const opts = Object.assign({}, init || {});
           const headers = new Headers(opts.headers || (input && input.headers) || undefined);
           headers.set('X-Ailu-Token', token);
@@ -108,15 +122,11 @@ function stripYoutubeTopic(artist) {
   if (!artist || typeof artist !== 'string') return artist || '';
   return artist.endsWith(' - Topic') ? artist.slice(0, -8).trim() : artist;
 }
+window.stripYoutubeTopic = stripYoutubeTopic;
 
-document.addEventListener('DOMContentLoaded', async () => {
-  try {
-    const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
-    const __runRenderer = new AsyncFunction((window.__AILU_PARTS__ || []).join('\n'));
-    await __runRenderer();
-  } catch (err) {
-    console.error('Renderer initialization error:', err);
-  } finally {
+document.addEventListener('DOMContentLoaded', () => {
+  if (!window.__AILU_BUNDLE_LOADED__) {
+    console.error('Renderer bundle (app.bundle.js) failed to load. Run "npm run build" to generate it.');
     dismissBootSkeleton();
   }
 
@@ -174,6 +184,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   async function handleSpotifyImportAction() {}
+  window.__ailuSpotifyTestHooks = { handleSpotifyLoginImport, handleSpotifyImportAction };
 
 });
 

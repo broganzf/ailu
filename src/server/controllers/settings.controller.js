@@ -1,20 +1,35 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
+const { DATA_DIR } = require('../../shared/platform');
 const { safeJsonParse } = require('../utils/sanitizers');
 
-function handleGetDefaultSettings(req, res, defaultsFile) {
+function getUserDefaultsPath() {
+  return path.join(process.env.AILU_DATA_DIR || DATA_DIR, 'user-defaults.json');
+}
+
+function handleGetDefaultSettings(req, res, defaultsFile, userDefaultsFile) {
   let defaults = {};
   try {
-    if (fs.existsSync(defaultsFile)) {
-      defaults = JSON.parse(fs.readFileSync(defaultsFile, 'utf8'));
+    if (defaultsFile && fs.existsSync(defaultsFile)) {
+      const bundled = JSON.parse(fs.readFileSync(defaultsFile, 'utf8'));
+      if (bundled && typeof bundled === 'object') Object.assign(defaults, bundled);
+    }
+  } catch (_) {}
+  const overridesPath = userDefaultsFile || getUserDefaultsPath();
+  try {
+    if (overridesPath && fs.existsSync(overridesPath)) {
+      const overrides = JSON.parse(fs.readFileSync(overridesPath, 'utf8'));
+      if (overrides && typeof overrides === 'object') Object.assign(defaults, overrides);
     }
   } catch (_) {}
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  return res.end(JSON.stringify({ success: true, defaults, isOwnerEnv: fs.existsSync('/home/rootless') }));
+  res.end(JSON.stringify({ success: true, defaults, isOwnerEnv: false }));
+  return true;
 }
 
-function handleSaveDefaultSettings(req, res, defaultsFile, maxBodyBytes) {
+function handleSaveDefaultSettings(req, res, defaultsFile, maxBodyBytes = 2 * 1024 * 1024, userDefaultsFile) {
   let body = '';
   req.on('data', chunk => {
     if (res.writableEnded) return;
@@ -32,14 +47,31 @@ function handleSaveDefaultSettings(req, res, defaultsFile, maxBodyBytes) {
     try {
       const payload = safeJsonParse(body, {});
       const defaults = payload && typeof payload.defaults === 'object' && payload.defaults !== null ? payload.defaults : {};
-      fs.writeFileSync(defaultsFile, JSON.stringify(defaults, null, 2), 'utf8');
+      const overridesPath = userDefaultsFile || getUserDefaultsPath();
+      const targetPath = (!defaultsFile || defaultsFile.includes('app.asar')) ? overridesPath : defaultsFile;
+      const writeAtomically = (destPath) => {
+        const dir = path.dirname(destPath);
+        if (dir && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        const tmp = `${destPath}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(defaults, null, 2), { encoding: 'utf8', mode: 0o600 });
+        fs.renameSync(tmp, destPath);
+      };
+      try {
+        writeAtomically(targetPath);
+        if (targetPath !== overridesPath && overridesPath) {
+          try { writeAtomically(overridesPath); } catch (_) {}
+        }
+      } catch (_) {
+        writeAtomically(overridesPath);
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: true }));
+      res.end(JSON.stringify({ success: true }));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: err.message }));
+      res.end(JSON.stringify({ success: false, error: err.message }));
     }
   });
+  return true;
 }
 
 module.exports = {

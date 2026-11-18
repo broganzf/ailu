@@ -16,14 +16,51 @@ const DEFAULT_DATA_DIR = IS_WIN
   ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Ailu')
   : process.platform === 'darwin'
   ? path.join(os.homedir(), 'Library', 'Application Support', 'Ailu')
-  : path.join(os.homedir(), '.cache', 'devsize');
+  : path.join(os.homedir(), '.cache', 'ailu');
 
 const CONFIG_DIR = IS_WIN
   ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Ailu')
   : process.platform === 'darwin'
   ? path.join(os.homedir(), 'Library', 'Application Support', 'Ailu')
-  : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'devsize');
+  : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'ailu');
 const CONFIG_PATH = path.join(CONFIG_DIR, 'config.json');
+
+function migrateLegacyLinuxData() {
+  if (process.platform !== 'linux') return;
+  try {
+    const legacyConfigDir = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'devsize');
+    const legacyDataDir = path.join(os.homedir(), '.cache', 'devsize');
+
+    if (fs.existsSync(legacyConfigDir) && !fs.existsSync(CONFIG_DIR)) {
+      try {
+        fs.mkdirSync(CONFIG_DIR, { recursive: true });
+        for (const item of fs.readdirSync(legacyConfigDir)) {
+          const src = path.join(legacyConfigDir, item);
+          const dst = path.join(CONFIG_DIR, item);
+          if (!fs.existsSync(dst)) {
+            const st = fs.statSync(src);
+            if (st.isFile()) fs.copyFileSync(src, dst);
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (fs.existsSync(legacyDataDir) && !fs.existsSync(DEFAULT_DATA_DIR)) {
+      try {
+        fs.mkdirSync(DEFAULT_DATA_DIR, { recursive: true });
+        for (const item of fs.readdirSync(legacyDataDir)) {
+          const src = path.join(legacyDataDir, item);
+          const dst = path.join(DEFAULT_DATA_DIR, item);
+          if (!fs.existsSync(dst)) {
+            const st = fs.statSync(src);
+            if (st.isFile()) fs.copyFileSync(src, dst);
+          }
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+migrateLegacyLinuxData();
 
 function readConfig() {
   try {
@@ -46,12 +83,19 @@ function resolveDataDir() {
   return DEFAULT_DATA_DIR;
 }
 
+function writeJsonAtomicSync(targetPath, data) {
+  const dir = path.dirname(targetPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, data, { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmpPath, targetPath);
+}
+
 function setDataDir(dir) {
   const cfg = readConfig();
   if (dir && String(dir).trim()) cfg.dataDir = path.resolve(String(dir).trim());
   else delete cfg.dataDir;
-  fs.mkdirSync(CONFIG_DIR, { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), 'utf-8');
+  writeJsonAtomicSync(CONFIG_PATH, JSON.stringify(cfg, null, 2));
   return cfg.dataDir || DEFAULT_DATA_DIR;
 }
 
@@ -78,8 +122,7 @@ function setDownloadDir(dir) {
   const cfg = readConfig();
   if (dir && String(dir).trim()) cfg.downloadDir = path.resolve(String(dir).trim());
   else delete cfg.downloadDir;
-  fs.mkdirSync(CONFIG_DIR, { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), 'utf-8');
+  writeJsonAtomicSync(CONFIG_PATH, JSON.stringify(cfg, null, 2));
   return cfg.downloadDir || null;
 }
 
@@ -99,8 +142,7 @@ const STARTUP_PATH = path.join(DATA_DIR, 'startup.json');
 function readStartupConfig() { try { return JSON.parse(fs.readFileSync(STARTUP_PATH, 'utf8')) || {}; } catch (e) { return {}; } }
 function writeStartupConfig(patch) {
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(STARTUP_PATH, JSON.stringify({ ...readStartupConfig(), ...patch }));
+    writeJsonAtomicSync(STARTUP_PATH, JSON.stringify({ ...readStartupConfig(), ...patch }));
     return true;
   } catch (e) { return false; }
 }
@@ -109,7 +151,8 @@ function tutorialDone() {
   for (const file of [TUTORIAL_MARKER, TUTORIAL_MARKER_FALLBACK]) {
     try {
       if (!fs.existsSync(file)) continue;
-      if (fs.readFileSync(file, 'utf8').trim() === APP_VERSION) return true;
+      const v = fs.readFileSync(file, 'utf8').trim();
+      if (v === APP_VERSION || v) return true;
     } catch (e) {}
   }
   return false;
@@ -169,6 +212,11 @@ async function removeDataEntries(dir) {
   for (const name of AILU_DATA_ENTRIES) {
     try { await fs.promises.rm(path.join(dir, name), { recursive: true, force: true }); } catch (e) {}
   }
+}
+
+async function moveAiluDataDir(fromDir, toDir) {
+  await copyDataEntries(fromDir, toDir);
+  await removeDataEntries(fromDir);
 }
 
 function isExecutableFile(p) {
@@ -304,11 +352,11 @@ function cookieJarHasYtLogin(text) {
 
 module.exports = {
   clearBinaryCache,
-  IS_WIN, DATA_DIR, DEFAULT_DATA_DIR, CONFIG_PATH, BIN_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH,
+  IS_WIN, DATA_DIR, DEFAULT_DATA_DIR, CONFIG_DIR, CONFIG_PATH, BIN_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH,
   LIBRARY_DIR, LIBRARY_PATH, STARTUP_PATH,
   findInPath, resolveBinary, ytDlpCommand, jsRuntime, cookieJarHasYtLogin,
   tutorialDone, markTutorialDone,
   readStartupConfig, writeStartupConfig,
   readConfig, resolveDataDir, setDataDir, resolveDownloadDir, defaultDownloadDir, setDownloadDir, copyDirContents, removeDirContents,
-  AILU_DATA_ENTRIES, copyDataEntries, removeDataEntries
+  AILU_DATA_ENTRIES, copyDataEntries, removeDataEntries, moveAiluDataDir
 };

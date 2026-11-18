@@ -1,3 +1,4 @@
+/* eslint-disable no-unreachable -- auto-updater is intentionally short-circuited in initUpdater */
 const { app, ipcMain, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -18,7 +19,6 @@ function writeIgnored(file, version) {
 function isNewer(latest, current) {
   const p1 = String(latest || '').split('.').map(n => parseInt(n, 10) || 0);
   const p2 = String(current || '').split('.').map(n => parseInt(n, 10) || 0);
-  if (p2[0] >= 40 && p1[0] < 40) return true;
   for (let i = 0; i < Math.max(p1.length, p2.length); i++) {
     const a = p1[i] || 0;
     const b = p2[i] || 0;
@@ -31,13 +31,19 @@ function isNewer(latest, current) {
 function initUpdater(getWindow) {
   try { ipcMain.removeHandler('get-app-version'); } catch (_) {}
   ipcMain.handle('get-app-version', () => app.getVersion());
+  try { ipcMain.removeHandler('update-check'); } catch (_) {}
+  ipcMain.handle('update-check', async () => ({ ok: false, updateAvailable: false, disabled: true }));
+  try { ipcMain.removeAllListeners('install-update-now'); } catch (_) {}
+  ipcMain.on('install-update-now', () => {});
+  try { ipcMain.removeAllListeners('update-action'); } catch (_) {}
+  ipcMain.on('update-action', () => {});
   return;
   const ignoreFile = path.join(app.getPath('userData'), 'ignored-update.json');
   const pkg = require('../../package.json');
   if (pkg.version) {
     app.setVersion(pkg.version);
   }
-  const releasesUrl = `${pkg.homepage || 'https://github.com/rootscripts/riff'}/releases`;
+  const releasesUrl = `${pkg.homepage || 'https://github.com/broganzf/ailu'}/releases`;
   let manualCheck = false;
   let installNow = false;
   let current = null;
@@ -59,7 +65,13 @@ function initUpdater(getWindow) {
     if (isDownloadingAsset) return;
     isDownloadingAsset = true;
 
-    const mirrors = [assetUrl, `https://ghfast.top/${assetUrl}`, `https://ghp.ci/${assetUrl}`];
+    assetName = path.basename(String(assetName || ''));
+    if (!assetName) {
+      isDownloadingAsset = false;
+      return;
+    }
+
+    const mirrors = [assetUrl];
     const tmpFile = path.join(os.tmpdir(), assetName);
     let downloaded = false;
 
@@ -172,7 +184,7 @@ function initUpdater(getWindow) {
 
   const checkViaGithubApi = async () => {
     try {
-      const res = await fetch('https://api.github.com/repos/rootscripts/riff/releases/latest', {
+      const res = await fetch('https://api.github.com/repos/broganzf/ailu/releases/latest', {
         headers: { 'User-Agent': 'Ailu-Player' }
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -238,7 +250,7 @@ function initUpdater(getWindow) {
     try {
       const eu = require('electron-updater');
       autoUpdater = eu.autoUpdater;
-      autoUpdater.allowDowngrade = true;
+      autoUpdater.allowDowngrade = false;
       if (isDev) autoUpdater.forceDevUpdateConfig = true;
       autoUpdater.autoDownload = false;
       autoUpdater.autoInstallOnAppQuit = false;
@@ -254,7 +266,7 @@ function initUpdater(getWindow) {
         let htmlUrl = `${releasesUrl}/tag/v${info.version}`;
 
         try {
-          const res = await fetch('https://api.github.com/repos/rootscripts/riff/releases/latest', {
+          const res = await fetch('https://api.github.com/repos/broganzf/ailu/releases/latest', {
             headers: { 'User-Agent': 'Ailu-Player' }
           });
           if (res.ok) {

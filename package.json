@@ -6,9 +6,13 @@
     "ailu": "src/main/cli.js"
   },
   "scripts": {
+    "build": "node scripts/build-renderer.js",
+    "lint": "eslint --max-warnings=0 src/main src/server src/shared src/renderer plugin scripts test library-tools.js search-text.js && node scripts/check-css.js",
+    "pretest": "node scripts/build-renderer.js",
     "start": "electron .",
     "test": "node --test",
-    "dist": "electron-builder",
+    "test:live": "AILU_LIVE_TESTS=1 node --test",
+    "dist": "npm run build && electron-builder",
     "release": "npm version patch && git push --follow-tags",
     "release:minor": "npm version minor && git push --follow-tags",
     "release:major": "npm version major && git push --follow-tags"
@@ -17,16 +21,21 @@
   "author": "brogan",
   "license": "MIT",
   "description": "Ailu",
+  "homepage": "https://github.com/broganzf/ailu",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/broganzf/ailu.git"
+  },
   "devDependencies": {
     "electron": "^41.7.1",
-    "electron-builder": "^26.15.3"
+    "electron-builder": "^26.15.3",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.15.0"
   },
   "dependencies": {
     "cfonts": "^3.3.1",
     "discord-rpc": "^4.0.1",
-    "electron-updater": "^6.8.9",
-    "hls.js": "^1.7.1",
-    "tone": "^15.1.22"
+    "electron-updater": "^6.8.9"
   },
   "productName": "Ailu",
   "build": {
@@ -38,7 +47,12 @@
     },
     "files": [
       "src/**/*",
+      "!src/storage.json",
+      "!src/**/*.map",
+      "!src/renderer/parts/**/*",
       "assets/**/*",
+      "!assets/devsize/**/*",
+      "!assets/Tone.js",
       "vendor/**/*",
       "package.json"
     ],

@@ -6,7 +6,11 @@ out/
 storage.json
 */storage.json
 src/storage.json
-*.rfacc
+src/renderer/app.bundle.js
+src/renderer/app.bundle.js.map
+*.map
+server-port
+*.ailuacc
 *.enc
 *.tmp
 yt-cookies.txt

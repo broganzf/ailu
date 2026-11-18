@@ -1,6 +1,5 @@
 'use strict';
 
-const https = require('https');
 const logger = require('../../shared/logger');
 
 const YANDEX_API = 'https://api.music.yandex.net';
@@ -9,11 +8,7 @@ const YANDEX_HEADERS = {
   'Accept': 'application/json'
 };
 
-let httpGetJson = null;
-
-function initYandexController(opts = {}) {
-  if (opts.httpGetJson) httpGetJson = opts.httpGetJson;
-}
+function initYandexController() {}
 
 function parseYandexLink(input) {
   const text = String(input || '').trim();
@@ -93,7 +88,8 @@ function normalizeYandexTrack(t, fallbackAlbum = '') {
 async function handleYandexImport(req, res, inputUrl) {
   const send = (status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(body));
+    res.end(JSON.stringify(body));
+    return true;
   };
   const fail = (status) => {
     if (status === 401 || status === 403) return send(403, { success: false, error: 'private', status: 403 });

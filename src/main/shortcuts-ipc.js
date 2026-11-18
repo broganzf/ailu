@@ -1,4 +1,4 @@
-const { BrowserWindow, globalShortcut, ipcMain, screen } = require('electron');
+const { globalShortcut, ipcMain, screen } = require('electron');
 
 function registerShortcutsAndMiniWindow({
   getMainWindow,

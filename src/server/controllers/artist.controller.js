@@ -17,6 +17,8 @@ let fetchSoundCloudSearch = async () => [];
 let refreshSoundCloudClientId = async () => '';
 let parseSmartArtistAndTitle = (s) => ({ artist: '', title: s || '' });
 let normalizeSoundCloudUrl = (u) => u;
+let hydrateSavedIdsOnTracks = (tracks) => tracks;
+let enqueueShadowIdHydration = () => {};
 
 function initArtistController(deps) {
   if (deps.fetch) fetch = deps.fetch;
@@ -32,6 +34,8 @@ function initArtistController(deps) {
   if (deps.refreshSoundCloudClientId) refreshSoundCloudClientId = deps.refreshSoundCloudClientId;
   if (deps.parseSmartArtistAndTitle) parseSmartArtistAndTitle = deps.parseSmartArtistAndTitle;
   if (deps.normalizeSoundCloudUrl) normalizeSoundCloudUrl = deps.normalizeSoundCloudUrl;
+  if (typeof deps.hydrateSavedIdsOnTracks === 'function') hydrateSavedIdsOnTracks = deps.hydrateSavedIdsOnTracks;
+  if (typeof deps.enqueueShadowIdHydration === 'function') enqueueShadowIdHydration = deps.enqueueShadowIdHydration;
 }
 
 function upgradeArtworkUrl(u) {
@@ -339,9 +343,10 @@ async function fetchArchivedAlbums(artistName) {
     });
 
     if (iaData && iaData.response && Array.isArray(iaData.response.docs)) {
+      const escapedArtist = String(artistName || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       for (const doc of iaData.response.docs) {
         if (!doc || !doc.title || !doc.identifier) continue;
-        let cleanTitle = doc.title.replace(new RegExp(`^${artistName}\\s*[-–—:]\\s*`, 'i'), '').trim();
+        let cleanTitle = doc.title.replace(new RegExp(`^${escapedArtist}\\s*[-–—:]\\s*`, 'i'), '').trim();
         const cTitle = norm(cleanTitle);
         if (!cTitle || seenTitles.has(cTitle)) continue;
 
@@ -491,13 +496,15 @@ async function fetchArtistInfo(artistName, hintTrack = '') {
     if (!artistMatch) {
       const dzSearchUrl = `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanName)}&limit=25`;
       const dzRes = await new Promise((resolve) => {
-        https.get(dzSearchUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 4500 }, (dRes) => {
+        const req = https.get(dzSearchUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 4500 }, (dRes) => {
           let d = '';
           dRes.on('data', c => d += c);
           dRes.on('end', () => {
             try { resolve(JSON.parse(d)); } catch (_) { resolve(null); }
           });
-        }).on('error', () => resolve(null));
+        });
+        req.on('timeout', () => { req.destroy(); resolve(null); });
+        req.on('error', () => resolve(null));
       });
 
       const candidates = (dzRes && Array.isArray(dzRes.data)) ? dzRes.data : [];
@@ -541,22 +548,26 @@ async function fetchArtistInfo(artistName, hintTrack = '') {
     try {
       const [topData, albData] = await Promise.all([
         new Promise((resolve) => {
-          https.get(`https://api.deezer.com/artist/${artistMatch.id}/top?limit=100`, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 4500 }, (res) => {
+          const req = https.get(`https://api.deezer.com/artist/${artistMatch.id}/top?limit=100`, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 4500 }, (res) => {
             let d = '';
             res.on('data', c => d += c);
             res.on('end', () => {
               try { resolve(JSON.parse(d)); } catch (_) { resolve(null); }
             });
-          }).on('error', () => resolve(null));
+          });
+          req.on('timeout', () => { req.destroy(); resolve(null); });
+          req.on('error', () => resolve(null));
         }),
         new Promise((resolve) => {
-          https.get(`https://api.deezer.com/artist/${artistMatch.id}/albums?limit=40`, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 4500 }, (res) => {
+          const req = https.get(`https://api.deezer.com/artist/${artistMatch.id}/albums?limit=40`, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 4500 }, (res) => {
             let d = '';
             res.on('data', c => d += c);
             res.on('end', () => {
               try { resolve(JSON.parse(d)); } catch (_) { resolve(null); }
             });
-          }).on('error', () => resolve(null));
+          });
+          req.on('timeout', () => { req.destroy(); resolve(null); });
+          req.on('error', () => resolve(null));
         })
       ]);
 
@@ -727,7 +738,7 @@ async function fetchArtistInfo(artistName, hintTrack = '') {
           playsText: bestPlays > 0 ? bestPlays.toLocaleString('en-US') : undefined,
           url: scClean?.url || scRaw?.permalink_url || '',
           searchQuery: `${s.primary_artist?.name || resolvedName} - ${s.title}`,
-          platform: 'soundcloud',
+          platform: (scClean?.url || scRaw?.permalink_url) ? 'soundcloud' : 'ytmusic',
           fromGenius: true,
           isCached: false,
           isExplicit: isTextExplicit(s.title)
@@ -800,7 +811,7 @@ async function fetchArtistInfo(artistName, hintTrack = '') {
             playsText: playcount > 0 ? playcount.toLocaleString('en-US') : undefined,
             url: scClean?.url || scRaw?.permalink_url || '',
             searchQuery: `${artName} - ${item.name}`,
-            platform: 'soundcloud',
+            platform: (scClean?.url || scRaw?.permalink_url) ? 'soundcloud' : 'ytmusic',
             isCached: false,
             isExplicit: isTextExplicit(item.name)
           });
@@ -932,6 +943,14 @@ async function fetchArtistInfo(artistName, hintTrack = '') {
     } catch (_) {}
   }
 
+  const slicedTracks = tracks.slice(0, 100);
+  hydrateSavedIdsOnTracks(slicedTracks);
+  enqueueShadowIdHydration(slicedTracks, async (t) => {
+    const q = `${t.artist || ''} - ${t.title || ''}`.trim();
+    const hits = await searchYtmTracks(q, 2).catch(() => []);
+    return hits && hits[0] ? hits[0] : null;
+  }, 6);
+
   const result = {
     name: resolvedName,
     bio: (bio || '').trim(),
@@ -943,7 +962,7 @@ async function fetchArtistInfo(artistName, hintTrack = '') {
     isKnownArtist: isKnownArtist,
     fans: fansCount,
     monthlyListeners: monthlyListeners,
-    tracks: tracks.slice(0, 100)
+    tracks: slicedTracks
   };
 
   artistCache.set(cacheKey, result);

@@ -202,7 +202,8 @@ async function handlePlaylistImport(req, res, inputUrl) {
     parsed = new URL(inputUrl);
   } catch (e) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, error: 'Unsupported link' }));
+    res.end(JSON.stringify({ success: false, error: 'Unsupported link' }));
+    return true;
   }
 
   const host = (parsed.hostname || '').toLowerCase();
@@ -212,14 +213,16 @@ async function handlePlaylistImport(req, res, inputUrl) {
   const isSpotify = host === 'spotify.com' || host === 'open.spotify.com' || host.endsWith('.spotify.com') || (typeof inputUrl === 'string' && inputUrl.startsWith('spotify:'));
 
   if (isSpotify) {
-    return handleSpotifyImport(req, res, inputUrl);
+    await handleSpotifyImport(req, res, inputUrl);
+    return true;
   }
 
   if (isDeezer) {
     const playlistMatch = parsed.pathname.match(/^\/playlist\/(\d+)(?:\/|$)/i);
     if (!playlistMatch) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: 'Unsupported Deezer link' }));
+      res.end(JSON.stringify({ success: false, error: 'Unsupported Deezer link' }));
+      return true;
     }
 
     try {
@@ -250,22 +253,25 @@ async function handlePlaylistImport(req, res, inputUrl) {
 
       if (!tracks.length) throw new Error('No tracks found in this Deezer playlist');
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({
+      res.end(JSON.stringify({
         success: true,
         name: playlist.title || 'Deezer Playlist',
         cover: playlist.picture_xl || playlist.picture_big || playlist.picture || '',
         tracks
       }));
+      return true;
     } catch (error) {
       try { logger.error('Deezer playlist import failed: ' + error.message); } catch (_) {}
       res.writeHead(502, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: error.message || 'Deezer playlist import failed' }));
+      res.end(JSON.stringify({ success: false, error: error.message || 'Deezer playlist import failed' }));
+      return true;
     }
   }
 
   if (!isSoundCloud && !isYouTube) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, error: 'Unsupported link' }));
+    res.end(JSON.stringify({ success: false, error: 'Unsupported link' }));
+    return true;
   }
 
   if (isSoundCloud && !inputUrl.includes('/s-')) {
@@ -361,12 +367,13 @@ async function handlePlaylistImport(req, res, inputUrl) {
 
 
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({
+        res.end(JSON.stringify({
           success: true,
           name: userName + ' - Likes',
           cover,
           tracks
         }));
+        return true;
       }
     } catch (scLikesErr) {
       try { logger.error('SoundCloud likes import failed: ' + scLikesErr.message); } catch (_) {}
@@ -454,12 +461,13 @@ async function handlePlaylistImport(req, res, inputUrl) {
         const plCover = pl.artwork_url || '';
         if (tracks.length > 0) {
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({
+          res.end(JSON.stringify({
             success: true,
             name: pl.title || 'SoundCloud Playlist',
             cover: plCover,
             tracks
           }));
+          return true;
         }
       }
     } catch (_) {}
@@ -469,7 +477,6 @@ async function handlePlaylistImport(req, res, inputUrl) {
     '--dump-single-json',
     '--ignore-errors',
     '--no-warnings',
-    '--no-check-certificates',
     '--playlist-end',
     '5000'
   ];
@@ -477,7 +484,7 @@ async function handlePlaylistImport(req, res, inputUrl) {
     args.unshift('--flat-playlist');
     args.push('--extractor-args', YT_EXTRACTOR_ARGS);
   }
-  args.push(targetUrl);
+  args.push('--', targetUrl);
 
   try {
     let raw = await executeYtDlp(args, 60000);
@@ -537,16 +544,18 @@ async function handlePlaylistImport(req, res, inputUrl) {
         if (fallbackPl && fallbackPl.tracks && fallbackPl.tracks.length > 0) {
           const fbCover = fallbackPl.cover || '';
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({
+          res.end(JSON.stringify({
             success: true,
             name: fallbackPl.name || data.title || 'YouTube Playlist',
             cover: fbCover,
             tracks: fallbackPl.tracks
           }));
+          return true;
         }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: 'No tracks found' }));
+      res.end(JSON.stringify({ success: false, error: 'No tracks found' }));
+      return true;
     }
 
     let cover = data.coverUrl || data.ogImage || '';
@@ -563,7 +572,8 @@ async function handlePlaylistImport(req, res, inputUrl) {
     if (!cover) cover = '';
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, name: data.title || 'Imported playlist', cover, tracks }));
+    res.end(JSON.stringify({ success: true, name: data.title || 'Imported playlist', cover, tracks }));
+    return true;
   } catch (err) {
     if (isYouTube && listId) {
       try {
@@ -571,18 +581,20 @@ async function handlePlaylistImport(req, res, inputUrl) {
         if (fallbackPl && fallbackPl.tracks && fallbackPl.tracks.length > 0) {
           const fbCover = fallbackPl.cover || '';
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({
+          res.end(JSON.stringify({
             success: true,
             name: fallbackPl.name || 'YouTube Playlist',
             cover: fbCover,
             tracks: fallbackPl.tracks
           }));
+          return true;
         }
       } catch (_) {}
     }
     try { logger.error('Playlist import failed: ' + inputUrl, err); } catch (_) {}
     res.writeHead(500, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: false, error: err.message }));
+    res.end(JSON.stringify({ success: false, error: err.message }));
+    return true;
   }
 }
 

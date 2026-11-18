@@ -43,6 +43,8 @@
       this._suspendTimer = null;
       this._attachedElement = null;
       this._routingState = null;
+      this._cachedReverbImpulse = null;
+      this._cachedReverbSampleRate = 0;
 
       this.hqEnabled = false;
       this.hqSettings = {
@@ -69,7 +71,10 @@
 
 
     _createReverbImpulse(ctx) {
-      const rate = ctx.sampleRate;
+      const rate = (ctx && ctx.sampleRate) || (this.ctx && this.ctx.sampleRate) || 48000;
+      if (this._cachedReverbImpulse && this._cachedReverbSampleRate === rate) {
+        return this._cachedReverbImpulse;
+      }
       const len = Math.floor(rate * 0.6);
       const impulse = ctx.createBuffer(2, len, rate);
       const left = impulse.getChannelData(0);
@@ -79,6 +84,8 @@
         left[i] = (Math.random() * 2 - 1) * decay;
         right[i] = (Math.random() * 2 - 1) * decay;
       }
+      this._cachedReverbImpulse = impulse;
+      this._cachedReverbSampleRate = rate;
       return impulse;
     }
 
@@ -118,14 +125,14 @@
         }
       } else {
         const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC({ latencyHint: 'playback' });
+        this.ctx = new AC({ latencyHint: 'interactive' });
       }
 
       if (this._attachedElement !== audioElement) {
         this._attachedElement = audioElement;
         audioElement.addEventListener('play', () => this.resumeAudioContext());
-        audioElement.addEventListener('pause', () => this.suspendAudioContextDebounced(5000));
-        audioElement.addEventListener('ended', () => this.suspendAudioContextDebounced(5000));
+        audioElement.addEventListener('pause', () => this.suspendAudioContextDebounced(45000));
+        audioElement.addEventListener('ended', () => this.suspendAudioContextDebounced(45000));
       }
 
       if (!this.graphInitialized) {
@@ -242,7 +249,7 @@
           this.normLimiter.connect(this.analyserNode);
           this.analyserNode.connect(this.fadeGain);
           this.fadeGain.connect(this.ctx.destination);
-          this.eqHigh.connect(this.levelAnalyser);
+          this.bus.connect(this.levelAnalyser);
 
           this.graphInitialized = true;
           this._updateRouting();
@@ -252,7 +259,7 @@
       }
 
       this.applySettings();
-      if (audioElement.paused) this.suspendAudioContextDebounced(5000);
+      if (audioElement.paused) this.suspendAudioContextDebounced(45000);
     }
 
 
@@ -336,7 +343,7 @@
     flushEffects() {
       if (!this.graphInitialized || !this.ctx) return;
       try {
-        if (this.delayNode) {
+        if (this.delayNode && (this.audioSettings.echo || 0) > 0) {
           const dt = this.delayNode.delayTime.value;
           const fb = this.delayFeedback ? this.delayFeedback.gain.value : 0.35;
           try {
@@ -352,12 +359,16 @@
           if (this.delayGain) this.delayNode.connect(this.delayGain);
         }
         if (this.convolverNode) {
-          try {
-            this.convolverNode.disconnect();
-          } catch (e) {}
-          this.convolverNode = this.ctx.createConvolver();
-          this.convolverNode.buffer = this._createReverbImpulse(this.ctx);
-          if (this.reverbGain) this.convolverNode.connect(this.reverbGain);
+          if ((this.audioSettings.reverb || 0) > 0) {
+            try {
+              this.convolverNode.disconnect();
+            } catch (e) {}
+            this.convolverNode = this.ctx.createConvolver();
+            this.convolverNode.buffer = this._cachedReverbImpulse || this._createReverbImpulse(this.ctx);
+            if (this.reverbGain) this.convolverNode.connect(this.reverbGain);
+          } else if (!this.convolverNode.buffer) {
+            this.convolverNode.buffer = this._cachedReverbImpulse || this._createReverbImpulse(this.ctx);
+          }
         }
         this._routingState = null;
         this._updateRouting();
@@ -553,8 +564,13 @@
     fadeIn(durationSec = 0.35) {
       if (this.masterGain && this.ctx) {
         this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        if (this.isMuted) {
+          this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+          this.masterGain.gain.value = 0;
+          return;
+        }
         this.masterGain.gain.setValueAtTime(0.001, this.ctx.currentTime);
-        const targetVol = (this.isMuted ? 0 : 1) * (this.audioSettings.volume || 1.0);
+        const targetVol = this.audioSettings.volume || 1.0;
         this.masterGain.gain.exponentialRampToValueAtTime(
           Math.max(0.001, targetVol), this.ctx.currentTime + durationSec
         );
@@ -570,7 +586,7 @@
       this._analyserConnected = !!enabled;
     }
 
-    suspendAudioContextDebounced(delayMs = 5000) {
+    suspendAudioContextDebounced(delayMs = 45000) {
       if (this._suspendTimer) clearTimeout(this._suspendTimer);
       this._suspendTimer = setTimeout(() => {
         this._suspendTimer = null;

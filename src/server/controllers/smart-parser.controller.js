@@ -4,16 +4,11 @@ const https = require('https');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const spotifyImportController = require('./spotify-import.controller');
 
-let cleanSearchResults = (results) => results;
-let stripYoutubeTopic = (s) => s;
 let THUMBNAILS_DIR = '';
 let keepAliveHttpsAgent = null;
 
 function initSmartParser(deps) {
-  if (deps.cleanSearchResults) cleanSearchResults = deps.cleanSearchResults;
-  if (deps.stripYoutubeTopic) stripYoutubeTopic = deps.stripYoutubeTopic;
   if (deps.THUMBNAILS_DIR) THUMBNAILS_DIR = deps.THUMBNAILS_DIR;
   if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
 }
@@ -31,16 +26,33 @@ const BRAND_ICON_COLORS = {
   json: '7E7A8A'
 };
 
+const SVG_HEADERS = {
+  'Content-Type': 'image/svg+xml',
+  'Cache-Control': 'public, max-age=604800',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+};
+
 async function handleBrandIcon(req, res, brandName) {
   const brand = String(brandName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!brand) {
-    res.writeHead(400); return res.end();
+    res.writeHead(400); res.end();
+    return true;
   }
   const color = BRAND_ICON_COLORS[brand] || '';
   const cachedFile = path.join(THUMBNAILS_DIR, `brand_${brand}.svg`);
   if (fs.existsSync(cachedFile)) {
-    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=604800' });
-    return fs.createReadStream(cachedFile).pipe(res);
+    res.writeHead(200, SVG_HEADERS);
+    const stream = fs.createReadStream(cachedFile);
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        try { res.writeHead(500); } catch (_) {}
+      }
+      try { res.end(); } catch (_) {}
+      try { stream.destroy(); } catch (_) {}
+    });
+    res.on('close', () => { try { stream.destroy(); } catch (_) {} });
+    stream.pipe(res);
+    return true;
   }
   try {
     const cdnUrl = color ? `https://cdn.simpleicons.org/${brand}/${color}` : `https://cdn.simpleicons.org/${brand}`;
@@ -49,17 +61,18 @@ async function handleBrandIcon(req, res, brandName) {
       const svgText = await resp.text();
       if (svgText && svgText.includes('<svg')) {
         await fs.promises.writeFile(cachedFile, svgText, 'utf8');
-        res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=604800' });
-        return res.end(svgText);
+        res.writeHead(200, SVG_HEADERS);
+        res.end(svgText);
+        return true;
       }
     }
   } catch (_) {}
   res.writeHead(302, { Location: `https://cdn.simpleicons.org/${brand}${color ? '/' + color : ''}` });
   res.end();
+  return true;
 }
 
 // handleSpotifyImport extracted to controllers/spotify-import.controller.js
-const { handleSpotifyImport, spotifyTrackId } = spotifyImportController;
 
 function fetchHtmlWithRedirects(targetUrl, maxRedirects = 5, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {

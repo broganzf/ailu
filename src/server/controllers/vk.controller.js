@@ -131,9 +131,10 @@ async function enrichVkTracks(rawItems) {
 
 async function handleVkImport(req, res, payload = {}) {
   const send = (status, body) => {
-    if (res.writableEnded) return;
+    if (res.writableEnded) return true;
     res.writeHead(status, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(body));
+    res.end(JSON.stringify(body));
+    return true;
   };
   const fail = (status, msg) => {
     return send(status || 500, { success: false, error: msg || 'VK import failed' });
@@ -160,6 +161,9 @@ async function handleVkImport(req, res, payload = {}) {
   }
 
   if (targetUrl) {
+    if (targetUrl.startsWith('-') || !/^https?:\/\//i.test(targetUrl)) {
+      return fail(400, 'Invalid VK URL');
+    }
     try {
       const tracks = [];
       const seen = new Set();
@@ -233,7 +237,7 @@ async function handleVkImport(req, res, payload = {}) {
                                                              
       if (tracks.length === 0) {
         try {
-          const raw = await executeYtDlp(['--flat-playlist', '--dump-single-json', targetUrl], 30000);
+          const raw = await executeYtDlp(['--flat-playlist', '--dump-single-json', '--', targetUrl], 30000);
           const data = JSON.parse(raw);
           if (data.title && name === 'VK Music') name = data.title;
           if (data.thumbnail && !cover) cover = data.thumbnail;

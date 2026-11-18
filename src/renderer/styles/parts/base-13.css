@@ -152,15 +152,11 @@ body.perf .sb-home-banner-Action {
   box-sizing: border-box !important;
   padding: 6px 2px 14px 2px;
   scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), transparent 100%);
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 .sidebar-library-feed::-webkit-scrollbar {
   display: none;
-}
-.sidebar-library-feed.fade-top {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 22px), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 22px), transparent 100%);
 }
 .sb-lib-section-label {
   font-size: calc(11px * var(--font-scale, 1));

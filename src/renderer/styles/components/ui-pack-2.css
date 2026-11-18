@@ -205,10 +205,11 @@
       .track-row-title {
         display: block !important;
         min-width: 0 !important;
-        flex: 1 1 auto !important;
+        max-width: 100% !important;
+        flex: 0 1 auto !important;
         overflow: hidden !important;
         white-space: nowrap !important;
-        text-overflow: clip !important;
+        text-overflow: ellipsis !important;
       }
       .track-row-title.fade-overflow,
       .track-row-title.is-overflowing,

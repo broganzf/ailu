@@ -1,5 +1,4 @@
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
@@ -53,6 +52,16 @@ async function getText(url) {
   return out;
 }
 
+function computeFileSha256(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
 async function downloadFile(url, dest) {
   try { fs.rmSync(dest, { force: true }); } catch (_) {}
   let lastErr = null;
@@ -84,8 +93,7 @@ async function downloadFile(url, dest) {
         res.pipe(out);
       });
       state.percent = 100;
-      const fileBuf = await fs.promises.readFile(dest);
-      return crypto.createHash('sha256').update(fileBuf).digest('hex');
+      return await computeFileSha256(dest);
     } catch (err) {
       lastErr = err;
       await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
@@ -95,8 +103,7 @@ async function downloadFile(url, dest) {
     const curlBin = IS_WIN ? 'curl.exe' : 'curl';
     await run(curlBin, ['-L', '--fail', '--retry', '5', '--retry-delay', '2', '-C', '-', '-A', 'Mozilla/5.0', '-o', dest, url], 600000);
     state.percent = 100;
-    const fileBuf = await fs.promises.readFile(dest);
-    return crypto.createHash('sha256').update(fileBuf).digest('hex');
+    return await computeFileSha256(dest);
   } catch (_) {
     throw lastErr || new Error('Download failed');
   }
@@ -194,11 +201,17 @@ async function installYtDlp() {
   const want = expectedHash(sums, asset);
   if (!want) throw new Error(`No checksum published for ${asset}`);
   const target = path.join(BIN_DIR, IS_WIN ? 'yt-dlp.exe' : 'yt-dlp');
-  const tmp = `${target}.download`;
-  const got = await downloadFile(`${base}/${asset}`, tmp);
-  if (got !== want) { fs.rmSync(tmp, { force: true }); throw new Error('yt-dlp checksum mismatch'); }
-  if (!IS_WIN) fs.chmodSync(tmp, 0o755);
-  await safeMoveBinary(tmp, target);
+  await fs.promises.mkdir(BIN_DIR, { recursive: true });
+  const stageDir = await fs.promises.mkdtemp(path.join(BIN_DIR, '.tmp-'));
+  const tmp = path.join(stageDir, IS_WIN ? 'yt-dlp.exe' : 'yt-dlp');
+  try {
+    const got = await downloadFile(`${base}/${asset}`, tmp);
+    if (got !== want) { fs.rmSync(tmp, { force: true }); throw new Error('yt-dlp checksum mismatch'); }
+    if (!IS_WIN) fs.chmodSync(tmp, 0o755);
+    await safeMoveBinary(tmp, target);
+  } finally {
+    try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch (_) {}
+  }
 }
 
 async function installFfmpeg() {
@@ -212,11 +225,14 @@ async function installFfmpeg() {
   const sums = await getText(`${base}/checksums.sha256`);
   const want = expectedHash(sums, asset.name);
   if (!want) throw new Error(`No checksum published for ${asset.name}`);
-  const archive = path.join(os.tmpdir(), `ailu-${asset.name}`);
-  const got = await downloadFile(`${base}/${asset.name}`, archive);
-  if (got !== want) { fs.rmSync(archive, { force: true }); throw new Error('ffmpeg checksum mismatch'); }
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ailu-ffmpeg-'));
+  await fs.promises.mkdir(BIN_DIR, { recursive: true });
+  const stageDir = await fs.promises.mkdtemp(path.join(BIN_DIR, '.tmp-'));
+  const archive = path.join(stageDir, `ailu-${asset.name}`);
+  const work = path.join(stageDir, 'work');
+  await fs.promises.mkdir(work, { recursive: true });
   try {
+    const got = await downloadFile(`${base}/${asset.name}`, archive);
+    if (got !== want) { fs.rmSync(archive, { force: true }); throw new Error('ffmpeg checksum mismatch'); }
     if (IS_WIN) {
       try {
         await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `[System.IO.Compression.ZipFile]::ExtractToDirectory('${archive.replace(/'/g, "''")}', '${work.replace(/'/g, "''")}')`]);
@@ -245,27 +261,32 @@ async function installFfmpeg() {
       if (!IS_WIN) fs.chmodSync(dest, 0o755);
     }
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
-    fs.rmSync(archive, { force: true });
+    try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch (_) {}
   }
 }
 
 async function installFfmpegMac() {
   const failures = [];
-  for (const name of ['ffmpeg', 'ffprobe']) {
-    const archive = path.join(os.tmpdir(), `ailu-${name}-macos.zip`);
-    const dest = path.join(BIN_DIR, name);
-    try {
-      await downloadFile(`https://evermeet.cx/ffmpeg/getrelease/${name}/zip`, archive);
-      await run('/usr/bin/unzip', ['-o', archive, '-d', BIN_DIR]);
-      fs.chmodSync(dest, 0o755);
-      await run(dest, ['-version'], 30000);
-    } catch (e) {
-      try { fs.rmSync(dest, { force: true }); } catch (_) {}
-      failures.push(`${name}: ${e.message}`);
-    } finally {
-      try { fs.rmSync(archive, { force: true }); } catch (_) {}
+  await fs.promises.mkdir(BIN_DIR, { recursive: true });
+  const stageDir = await fs.promises.mkdtemp(path.join(BIN_DIR, '.tmp-'));
+  try {
+    for (const name of ['ffmpeg', 'ffprobe']) {
+      const archive = path.join(stageDir, `ailu-${name}-macos.zip`);
+      const dest = path.join(BIN_DIR, name);
+      try {
+        await downloadFile(`https://evermeet.cx/ffmpeg/getrelease/${name}/zip`, archive);
+        await run('/usr/bin/unzip', ['-o', archive, '-d', BIN_DIR]);
+        fs.chmodSync(dest, 0o755);
+        await run(dest, ['-version'], 30000);
+      } catch (e) {
+        try { fs.rmSync(dest, { force: true }); } catch (_) {}
+        failures.push(`${name}: ${e.message}`);
+      } finally {
+        try { fs.rmSync(archive, { force: true }); } catch (_) {}
+      }
     }
+  } finally {
+    try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch (_) {}
   }
   if (failures.length) {
     const hint = process.arch === 'arm64'

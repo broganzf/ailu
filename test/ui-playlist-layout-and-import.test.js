@@ -163,3 +163,9 @@ test('spotify-importers: handleSpotifyImport and /api/spotify-library preserve a
     require('https').get = origGet;
   }
 });
+
+test('playback-queue: playing from favorites queues all liked songs instead of truncating to single-track autoplay', () => {
+  const part07 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-07.js'), 'utf8');
+  assert.ok(!/isAutoplayContext\s*=[\s\S]*?context === 'favorites'/.test(part07), 'context === "favorites" must not be classified as isAutoplayContext');
+  assert.match(part07, /isAutoplayContext\s*=[\s\S]*?\(context === 'search' \|\| context === 'history'\)/, 'only transient single-track contexts (search/history) should trigger single-track autoplay queueing');
+});

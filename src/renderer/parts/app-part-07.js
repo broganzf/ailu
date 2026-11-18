@@ -550,7 +550,7 @@
 
     const isAutoplayContext = typeof autoplayEnabled === 'function' && autoplayEnabled() &&
       !state.isShuffle &&
-      (context === 'search' || context === 'history' || context === 'favorites');
+      (context === 'search' || context === 'history');
 
     const isFreshQueue = Boolean(queueList && queueList !== state.queue && context !== 'queue' && (!track || !track._isAutoplay));
     if (isFreshQueue) {

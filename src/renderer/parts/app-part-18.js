@@ -505,6 +505,23 @@
         icon: '<svg viewBox="0 0 24 24" fill="' + (isTrackPinned(track) ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 3h6l-1 7 3 3v2H7v-2l3-3-1-7z"/></svg>',
         action: () => togglePinTrack(track)
       }] : []),
+      ...(track && track.artist && track.platform !== 'local' && !String(track.id || '').startsWith('local_') ? [{
+        id: 'go-to-artist',
+        label: 'Go to artist',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+        action: () => {
+          if (typeof openArtistProfile === 'function') openArtistProfile(track.artist, track);
+        }
+      }] : []),
+      ...(track && (track.album || track.albumTitle || track.album_id || track.albumId) ? [{
+        id: 'go-to-album',
+        label: 'Go to album',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>',
+        action: () => {
+          if (typeof openTrackAlbum === 'function') openTrackAlbum(track, track.album || track.albumTitle);
+          else if (typeof openAlbum === 'function') openAlbum({ id: track.albumId || track.album_id, title: track.album || track.albumTitle, artist: track.artist });
+        }
+      }] : []),
       {
         id: 'share',
         label: 'Share link',

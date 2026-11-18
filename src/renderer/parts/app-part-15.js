@@ -649,7 +649,11 @@
   let currentAlbumRunId = 0;
 
   async function openAlbum(album) {
-    if (!album || !album.id) return;
+    if (!album) return;
+    if (!album.id && album.title) {
+      album.id = 'alb_' + encodeURIComponent((album.title + '_' + (album.artist || '')).trim());
+    }
+    if (!album.id) return;
     if (state.currentView === 'album' && state.currentAlbum && state.currentAlbum.id === album.id && state.currentAlbum._tracks && state.currentAlbum._tracks.length > 0) {
       return;
     }

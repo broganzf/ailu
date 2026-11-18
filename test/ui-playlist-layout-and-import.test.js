@@ -169,3 +169,21 @@ test('playback-queue: playing from favorites queues all liked songs instead of t
   assert.ok(!/isAutoplayContext\s*=[\s\S]*?context === 'favorites'/.test(part07), 'context === "favorites" must not be classified as isAutoplayContext');
   assert.match(part07, /isAutoplayContext\s*=[\s\S]*?\(context === 'search' \|\| context === 'history'\)/, 'only transient single-track contexts (search/history) should trigger single-track autoplay queueing');
 });
+
+test('album-navigation: clicking album column or context menu navigates to album view', () => {
+  const part16 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-16.js'), 'utf8');
+  assert.match(part16, /function openTrackAlbum\(track,\s*albumName\)/, 'openTrackAlbum must be defined');
+  assert.match(part16, /window\.openTrackAlbum\s*=\s*openTrackAlbum/, 'openTrackAlbum must be exposed on window');
+
+  const part19 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-19.js'), 'utf8');
+  assert.match(part19, /const albumEl = e\.target\.closest\('\.track-row-col-album'\)/, 'track row click must detect album column');
+  assert.match(part19, /openTrackAlbum\(track,\s*albumName\)/, 'album click must invoke openTrackAlbum');
+
+  const part18 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-18.js'), 'utf8');
+  assert.match(part18, /id:\s*'go-to-album'/, 'context menu must provide Go to album option');
+  assert.match(part18, /id:\s*'go-to-artist'/, 'context menu must provide Go to artist option');
+
+  const trackRowsCss = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/components/track-rows.css'), 'utf8');
+  assert.match(trackRowsCss, /\.track-row-col-album\s*\{[\s\S]*?cursor:\s*pointer;/);
+  assert.match(trackRowsCss, /\.track-row-col-album:not\(:empty\):hover\s*\{[\s\S]*?text-decoration:\s*underline;/);
+});

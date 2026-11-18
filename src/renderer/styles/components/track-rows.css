@@ -186,6 +186,21 @@ body.perf .sp-playing-bars .bar {
 .artist-sep { color: var(--md-sys-color-on-surface-variant); opacity: 0.75; pointer-events: none; white-space: pre; }
 #playbar-artist, #right-panel-artist { pointer-events: auto; }
 body.perf .artist-link-part { transition: none !important; }
+.track-row-col-album {
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 120ms ease;
+}
+.track-row-col-album:empty {
+  cursor: default;
+}
+.track-row-col-album:not(:empty):hover {
+  text-decoration: underline;
+  color: var(--md-sys-color-on-surface);
+}
+body.perf .track-row-col-album {
+  transition: none !important;
+}
 .track-row-duration {
   font-size: calc(12px * var(--font-scale, 1));
   color: var(--md-sys-color-outline);

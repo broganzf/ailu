@@ -281,6 +281,50 @@
   }
   window.openAlbum = openAlbum;
 
+  function openTrackAlbum(track, albumName) {
+    if (!track) return;
+    const name = (albumName || track.album || track.albumTitle || '').trim();
+    if (!name) return;
+
+    if (track.platform === 'local' || String(track.id || '').startsWith('local_')) {
+      const localTracks = Array.isArray(state.localTracks) ? state.localTracks : [];
+      const matchingLocal = localTracks.filter(t => (t.album || '').trim().toLowerCase() === name.toLowerCase());
+      if (matchingLocal.length > 0) {
+        const sorted = [...matchingLocal].sort((a, b) => (a.trackNumber || a.no || 0) - (b.trackNumber || b.no || 0));
+        openAlbum({
+          id: 'local_alb_' + encodeURIComponent(name),
+          title: name,
+          artist: track.artist || matchingLocal[0].artist || '',
+          cover: track.thumbnail || track.cover || matchingLocal[0].cover || '',
+          tracks: sorted,
+          type: 'Local Album'
+        });
+        return;
+      }
+    }
+
+    if (typeof getSavedAlbums === 'function') {
+      const saved = getSavedAlbums();
+      if (Array.isArray(saved)) {
+        const match = saved.find(a => (a.title && a.title.toLowerCase() === name.toLowerCase()) && (!track.artist || !a.artist || a.artist.toLowerCase() === track.artist.toLowerCase()));
+        if (match && match.id) {
+          openAlbum(match);
+          return;
+        }
+      }
+    }
+
+    const albId = track.albumId || track.album_id || ('alb_' + encodeURIComponent((name + '_' + (track.artist || '')).trim()));
+    openAlbum({
+      id: albId,
+      title: name,
+      artist: track.artist || '',
+      cover: track.thumbnail || track.cover || '',
+      type: 'Album'
+    });
+  }
+  window.openTrackAlbum = openTrackAlbum;
+
   function updateRowFade(row) {
     
     

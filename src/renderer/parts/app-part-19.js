@@ -444,7 +444,7 @@
 
         let prefetchTimer = null;
         row.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0 || e.target.closest('.track-row-actions') || e.target.closest('.artist-link-part')) return;
+          if (e.button !== 0 || e.target.closest('.track-row-actions') || e.target.closest('.artist-link-part') || e.target.closest('.track-row-col-album')) return;
           if (typeof audioEngine !== 'undefined' && audioEngine && audioEngine.ctx && audioEngine.ctx.state !== 'running') {
             audioEngine.ctx.resume().catch(() => {});
           }
@@ -478,6 +478,25 @@
             if (track.platform === 'local' || String(track.id || '').startsWith('local_')) return;
             openArtistProfile(track.artist, track);
             return;
+          }
+          const albumEl = e.target.closest('.track-row-col-album');
+          if (albumEl) {
+            const albumName = (track.album || albumEl.textContent || '').trim();
+            if (albumName) {
+              e.stopPropagation();
+              if (typeof openTrackAlbum === 'function') {
+                openTrackAlbum(track, albumName);
+              } else if (typeof openAlbum === 'function') {
+                openAlbum({
+                  id: track.albumId || track.album_id || ('alb_' + encodeURIComponent((albumName + '_' + (track.artist || '')).trim())),
+                  title: albumName,
+                  artist: track.artist || '',
+                  cover: track.thumbnail || track.cover || '',
+                  type: 'Album'
+                });
+              }
+              return;
+            }
           }
           if (e.shiftKey || e.ctrlKey || e.metaKey || e.target.closest('.tg-select-check')) {
             e.preventDefault();

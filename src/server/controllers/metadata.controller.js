@@ -133,6 +133,7 @@ async function fetchTrackCoverUrl(artist, title) {
 }
 
 const creditsCache = new Map();
+const creditsInFlight = new Map();
 
 async function fetchTrackCredits(artist, title) {
   const normArtist = (artist || '').trim();
@@ -141,6 +142,11 @@ async function fetchTrackCredits(artist, title) {
   if (creditsCache.has(cacheKey)) {
     return creditsCache.get(cacheKey);
   }
+  if (creditsInFlight.has(cacheKey)) {
+    return creditsInFlight.get(cacheKey);
+  }
+
+  const job = (async () => {
 
   let writers = [];
   let composers = [];
@@ -273,6 +279,16 @@ async function fetchTrackCredits(artist, title) {
   }
   creditsCache.set(cacheKey, result);
   return result;
+  })();
+
+  creditsInFlight.set(cacheKey, job);
+  try {
+    return await job;
+  } finally {
+    if (creditsInFlight.get(cacheKey) === job) {
+      creditsInFlight.delete(cacheKey);
+    }
+  }
 }
 
 

@@ -441,7 +441,7 @@ async function serveFromHeadThenTail(entry, req, res, pipeTailFn) {
           if (clientClosed || res.writableEnded || res.destroyed) break;
           const ok = res.write(slice);
           cursor += slice.length;
-          if (!ok) {
+          if (!ok && !(cursor > headTargetEnd && finalEnd > entry.headEnd)) {
             await waitDrain(res);
           }
         }
@@ -472,12 +472,34 @@ async function serveFromHeadThenTail(entry, req, res, pipeTailFn) {
   await pipeTailFn(entry.finalCdnUrl, cursor, finalEnd);
 }
 
+function trimStreamHeadCache(maxEntries = 2) {
+  const limit = Math.max(0, Number(maxEntries) || 0);
+  const now = Date.now();
+  for (const [k, v] of streamHeadCache.entries()) {
+    if (!v || (v.readers === 0 && now - v.createdAt > HEAD_TTL_MS)) {
+      streamHeadCache.delete(k);
+    }
+  }
+  while (streamHeadCache.size > limit) {
+    let evicted = false;
+    for (const [k, v] of streamHeadCache.entries()) {
+      if (!v || v.readers === 0) {
+        streamHeadCache.delete(k);
+        evicted = true;
+        break;
+      }
+    }
+    if (!evicted) break;
+  }
+}
+
 module.exports = {
   HEAD_BYTES,
   streamHeadCache,
   getStreamHeadEntry,
   evictStreamHeadEntry,
   clearStreamHeadCache,
+  trimStreamHeadCache,
   probeAndCacheStreamHead,
   serveFromHeadThenTail
 };

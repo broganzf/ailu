@@ -32,19 +32,59 @@ function boundMap(map, maxSize = 35) {
 let trackMetadataIndex = {};
 let libraryIndex = {};
 
+let _metaWriteTimer = null;
+let _metaWriteDirty = false;
+let _metaWriteChain = Promise.resolve();
+let _writeSeq = 0;
+
 function writeJsonAtomicSync(targetPath, obj) {
   if (!targetPath) return;
   const dir = path.dirname(targetPath);
   if (dir && !fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  const tmpPath = `${targetPath}.${process.pid}.tmp`;
+  const tmpPath = `${targetPath}.${process.pid}.${++_writeSeq}.tmp`;
   try {
-    fs.writeFileSync(tmpPath, JSON.stringify(obj, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.writeFileSync(tmpPath, JSON.stringify(obj), { encoding: 'utf-8', mode: 0o600 });
     fs.renameSync(tmpPath, targetPath);
   } catch (err) {
     try { fs.rmSync(tmpPath, { force: true }); } catch (_) {}
     throw err;
+  }
+}
+
+function scheduleMetadataWriteAsync() {
+  if (!METADATA_PATH) return;
+  _metaWriteDirty = true;
+  if (_metaWriteTimer) return;
+  _metaWriteTimer = setTimeout(() => {
+    _metaWriteTimer = null;
+    if (!_metaWriteDirty || !METADATA_PATH) return;
+    _metaWriteDirty = false;
+    const targetPath = METADATA_PATH;
+    const payload = JSON.stringify(trackMetadataIndex);
+    _metaWriteChain = _metaWriteChain.then(async () => {
+      const tmpPath = `${targetPath}.${process.pid}.${++_writeSeq}.tmp`;
+      try {
+        await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+        await fs.promises.writeFile(tmpPath, payload, { encoding: 'utf-8', mode: 0o600 });
+        await fs.promises.rename(tmpPath, targetPath);
+      } catch (_) {
+        try { await fs.promises.rm(tmpPath, { force: true }); } catch (__) {}
+      }
+    });
+  }, 150);
+  if (typeof _metaWriteTimer.unref === 'function') _metaWriteTimer.unref();
+}
+
+function flushStorageCachesSync() {
+  if (_metaWriteTimer) {
+    clearTimeout(_metaWriteTimer);
+    _metaWriteTimer = null;
+  }
+  if (_metaWriteDirty && METADATA_PATH) {
+    _metaWriteDirty = false;
+    try { writeJsonAtomicSync(METADATA_PATH, trackMetadataIndex); } catch (_) {}
   }
 }
 
@@ -77,7 +117,15 @@ function initStorageCacheController(deps = {}) {
   }
   if (deps.LIBRARY_DIR) LIBRARY_DIR = deps.LIBRARY_DIR;
   if (deps.getTrackNormalizedKey) getTrackNormalizedKey = deps.getTrackNormalizedKey;
-  pruneDiskCache();
+  cachedFileIndex.clear();
+  libraryFileIndex.clear();
+  cacheIndexReady = false;
+  cacheIndexScanPromise = null;
+  if (!process.env.NODE_TEST_CONTEXT) {
+    refreshCachedFileIndex().catch(() => {});
+    const pruneTimer = setTimeout(() => { pruneDiskCache().catch(() => {}); }, 5000);
+    if (typeof pruneTimer.unref === 'function') pruneTimer.unref();
+  }
 }
 
 function getMetaCacheId(artist, title) {
@@ -97,9 +145,7 @@ function saveTrackSource(artist, title, sourceData) {
     ...sourceData,
     updatedAt: Date.now()
   };
-  try {
-    writeJsonAtomicSync(METADATA_PATH, trackMetadataIndex);
-  } catch (_) {}
+  scheduleMetadataWriteAsync();
 }
 
 function getSavedTrackSource(artist, title) {
@@ -215,9 +261,7 @@ function deleteSavedTrackSource(artist, title) {
   if (!key || key === '::') return;
   if (trackMetadataIndex.__sources && trackMetadataIndex.__sources[key]) {
     delete trackMetadataIndex.__sources[key];
-    try {
-      writeJsonAtomicSync(METADATA_PATH, trackMetadataIndex);
-    } catch (_) {}
+    scheduleMetadataWriteAsync();
   }
 }
 
@@ -269,7 +313,7 @@ const cacheMaintenanceTimer = setInterval(() => {
 }, 300000);
 cacheMaintenanceTimer.unref();
 
-const MAX_CACHE_ENTRIES = 500;
+const MAX_CACHE_ENTRIES = 200;
 function cacheSet(map, key, value, max = MAX_CACHE_ENTRIES) {
   if (!map.has(key) && map.size >= max) {
     map.delete(map.keys().next().value);
@@ -320,30 +364,140 @@ function cleanTrackId(id) {
   return (id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
-async function findCachedFile(trackId) {
+const CACHE_AUDIO_EXTS = ['.opus', '.webm', '.m4a', '.mp3'];
+const CACHE_AUDIO_EXT_PRIORITY = new Map(CACHE_AUDIO_EXTS.map((ext, idx) => [ext, idx]));
+const cachedFileIndex = new Map();
+const libraryFileIndex = new Map();
+let cacheIndexReady = false;
+let cacheIndexScanPromise = null;
+
+function shouldPreferIndexedExt(existingPath, nextExt) {
+  if (!existingPath) return true;
+  const existingExt = path.extname(existingPath).toLowerCase();
+  const curPrio = CACHE_AUDIO_EXT_PRIORITY.has(existingExt) ? CACHE_AUDIO_EXT_PRIORITY.get(existingExt) : 99;
+  const nextPrio = CACHE_AUDIO_EXT_PRIORITY.has(nextExt) ? CACHE_AUDIO_EXT_PRIORITY.get(nextExt) : 99;
+  return nextPrio < curPrio;
+}
+
+function registerCachedFile(trackId, filePath) {
   const cleanId = cleanTrackId(trackId);
-  const extensions = ['.opus', '.webm', '.m4a', '.mp3'];
-  for (const ext of extensions) {
+  if (!cleanId || !filePath) return;
+  if (LIBRARY_DIR && filePath.startsWith(LIBRARY_DIR)) {
+    libraryFileIndex.set(cleanId, filePath);
+  } else {
+    cachedFileIndex.set(cleanId, filePath);
+  }
+}
+
+function unregisterCachedFile(trackId) {
+  const cleanId = cleanTrackId(trackId);
+  if (!cleanId) return;
+  cachedFileIndex.delete(cleanId);
+  libraryFileIndex.delete(cleanId);
+}
+
+function clearCachedFileIndex(scope = 'all') {
+  if (scope === 'cache' || scope === 'all') cachedFileIndex.clear();
+  if (scope === 'library' || scope === 'all') libraryFileIndex.clear();
+}
+
+async function scanAudioDirIntoIndex(dir, targetMap, isCacheDir) {
+  if (!dir) return;
+  let files;
+  try {
+    files = await fs.promises.readdir(dir);
+  } catch (_) {
+    return;
+  }
+  for (const file of files) {
+    if (file.includes('.temp.')) continue;
+    const ext = path.extname(file).toLowerCase();
+    if (!CACHE_AUDIO_EXT_PRIORITY.has(ext)) continue;
+    const cleanId = file.slice(0, -ext.length);
+    if (!cleanId) continue;
+    const fullPath = path.join(dir, file);
+    try {
+      const stat = await fs.promises.stat(fullPath);
+      const minSize = isCacheDir ? (cleanId.startsWith('tt_') ? 1000 : 60000) : 1000;
+      if (stat.size > minSize && shouldPreferIndexedExt(targetMap.get(cleanId), ext)) {
+        targetMap.set(cleanId, fullPath);
+      }
+    } catch (_) {}
+  }
+}
+
+function refreshCachedFileIndex() {
+  if (cacheIndexScanPromise) return cacheIndexScanPromise;
+  cacheIndexScanPromise = (async () => {
+    const nextCache = new Map();
+    const nextLibrary = new Map();
+    await Promise.all([
+      scanAudioDirIntoIndex(CACHE_DIR, nextCache, true),
+      scanAudioDirIntoIndex(LIBRARY_DIR, nextLibrary, false)
+    ]);
+    for (const [k, v] of nextCache) {
+      if (!cachedFileIndex.has(k)) cachedFileIndex.set(k, v);
+    }
+    for (const [k, v] of nextLibrary) {
+      if (!libraryFileIndex.has(k)) libraryFileIndex.set(k, v);
+    }
+    cacheIndexReady = true;
+  })().finally(() => {
+    cacheIndexScanPromise = null;
+  });
+  return cacheIndexScanPromise;
+}
+
+async function findCachedFile(trackId, opts = {}) {
+  const cleanId = cleanTrackId(trackId);
+  if (!cleanId) return null;
+  const touch = Boolean(opts && opts.touch);
+
+  if (cacheIndexReady) {
+    const indexedCache = cachedFileIndex.get(cleanId);
+    if (indexedCache) {
+      if (touch) {
+        const now = new Date();
+        try {
+          await fs.promises.utimes(indexedCache, now, now);
+        } catch (e) {}
+      }
+      return indexedCache;
+    }
+    const indexedLib = libraryFileIndex.get(cleanId);
+    if (indexedLib) {
+      return indexedLib;
+    }
+    return null;
+  }
+
+  for (const ext of CACHE_AUDIO_EXTS) {
     const filePath = path.join(CACHE_DIR, `${cleanId}${ext}`);
     try {
       const stat = await fs.promises.stat(filePath);
       if (stat.size > 60000 || (cleanId.startsWith('tt_') && stat.size > 1000)) {
-        const now = new Date();
-        try {
-          await fs.promises.utimes(filePath, now, now);
-        } catch (e) {}
+        cachedFileIndex.set(cleanId, filePath);
+        if (touch) {
+          const now = new Date();
+          try {
+            await fs.promises.utimes(filePath, now, now);
+          } catch (e) {}
+        }
         return filePath;
       }
     } catch (e) {}
   }
-  for (const ext of extensions) {
-    const filePath = path.join(LIBRARY_DIR, `${cleanId}${ext}`);
-    try {
-      const stat = await fs.promises.stat(filePath);
-      if (stat.size > 1000) {
-        return filePath;
-      }
-    } catch (e) {}
+  if (LIBRARY_DIR) {
+    for (const ext of CACHE_AUDIO_EXTS) {
+      const filePath = path.join(LIBRARY_DIR, `${cleanId}${ext}`);
+      try {
+        const stat = await fs.promises.stat(filePath);
+        if (stat.size > 1000) {
+          libraryFileIndex.set(cleanId, filePath);
+          return filePath;
+        }
+      } catch (e) {}
+    }
   }
   return null;
 }
@@ -409,6 +563,11 @@ async function pruneDiskCache() {
         }
         if (stat.size < 1000) {
           await fs.promises.unlink(fullPath);
+          const ext = path.extname(file).toLowerCase();
+          if (CACHE_AUDIO_EXT_PRIORITY.has(ext)) {
+            const cid = file.slice(0, -ext.length);
+            if (cachedFileIndex.get(cid) === fullPath) cachedFileIndex.delete(cid);
+          }
           continue;
         }
       } catch (e) {}
@@ -434,6 +593,7 @@ module.exports = {
   deleteSavedTrackSource,
   saveTrackMetadata,
   saveLibraryIndex,
+  flushStorageCachesSync,
   cacheSet,
   rememberYtContentLength,
   bgYtDlp,
@@ -441,6 +601,10 @@ module.exports = {
   cleanTrackId,
   findCachedFile,
   findCachedFileByMeta,
+  registerCachedFile,
+  unregisterCachedFile,
+  clearCachedFileIndex,
+  refreshCachedFileIndex,
   pruneDiskCache,
   searchCache,
   streamCache,

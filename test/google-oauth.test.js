@@ -12,8 +12,8 @@ const {
   createAuthorizationUrl,
   exchangeAuthorizationCode,
   refreshAccessToken
-} = require('../src/main/google-oauth');
-const { fetchYouTubeLibrary } = require('../src/main/youtube-data');
+} = require('../src/main/services/google-oauth');
+const { fetchYouTubeLibrary } = require('../src/main/services/youtube-data');
 
 test('Google OAuth creates a PKCE authorization request for the configured desktop client', () => {
   const verifier = createCodeVerifier();

@@ -18,24 +18,24 @@ function createCaptureRes() {
   };
 }
 
-test('ui-layout: base-04.css scopes .action-bar flex row away from #view-playlist-detail and base-17.css collapses inactive views', () => {
-  const base04 = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/parts/base-04.css'), 'utf8');
-  assert.equal(/(?:^|\n)\s*#view-playlist-detail\s*,/.test(base04), false, '#view-playlist-detail must not be grouped into horizontal .action-bar flex rule');
-  assert.match(base04, /#view-playlist-detail\s+\.action-bar\s*,/);
+test('ui-layout: downloads-preview.css scopes .action-bar flex row away from #view-playlist-detail and overrides collapse inactive views', () => {
+  const downloadsCss = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/views/downloads.css'), 'utf8');
+  assert.equal(/(?:^|\n)\s*#view-playlist-detail\s*,/.test(downloadsCss), false, '#view-playlist-detail must not be grouped into horizontal .action-bar flex rule');
+  assert.match(downloadsCss, /#view-playlist-detail\s+\.action-bar\s*,/);
 
-  const base17 = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/parts/base-17.css'), 'utf8');
-  assert.match(base17, /\.content-view:not\(\.active\)\s*\{\s*display:\s*none\s*!important;/);
-  assert.match(base17, /:is\(#view-playlist-detail,\s*#view-favorites\)\s+:is\(\.sp-th-plays,\s*\.track-row-col-plays\)\s*\{\s*display:\s*none\s*!important;/);
-  assert.match(base17, /#btn-top-profile-menu\s*\{\s*display:\s*none\s*!important;/);
+  const overridesCss = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/overrides/search-v2-and-artist-overrides.css'), 'utf8');
+  assert.match(overridesCss, /\.content-view:not\(\.active\)\s*\{\s*display:\s*none\s*!important;/);
+  assert.match(overridesCss, /:is\(#view-playlist-detail,\s*#view-favorites\)\s+:is\(\.sp-th-plays,\s*\.track-row-col-plays\)\s*\{\s*display:\s*none\s*!important;/);
+  assert.match(overridesCss, /#btn-top-profile-menu\s*\{\s*display:\s*none\s*!important;/);
 });
 
 test('ui-layout: track table columns avoid unconditional fade masks and .track-row-title hugs inline badges', () => {
-  const uiPack2 = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/components/ui-pack-2.css'), 'utf8');
-  assert.match(uiPack2, /\.track-row-title\s*\{[\s\S]*?flex:\s*0\s+1\s+auto\s*!important;/);
+  const tvkPolishCss = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/components/tv-karaoke-polish.css'), 'utf8');
+  assert.match(tvkPolishCss, /\.track-row-title\s*\{[\s\S]*?flex:\s*0\s+1\s+auto\s*!important;/);
 
-  const base15 = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/parts/base-15.css'), 'utf8');
-  const colRuleMatch = base15.match(/\.track-row-col-album,\s*\.track-row-col-plays,\s*\.track-row-col-date\s*\{([^}]*)\}/);
-  assert.ok(colRuleMatch, 'expected .track-row-col-* rule in base-15.css');
+  const iconsCss = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/base/typography-and-icons.css'), 'utf8');
+  const colRuleMatch = iconsCss.match(/\.track-row-col-album,\s*\.track-row-col-plays,\s*\.track-row-col-date\s*\{([^}]*)\}/);
+  assert.ok(colRuleMatch, 'expected .track-row-col-* rule in icons-and-artist-links.css');
   assert.match(colRuleMatch[1], /text-overflow:\s*ellipsis/);
   assert.match(colRuleMatch[1], /mask-image:\s*none\s*!important/);
 
@@ -165,23 +165,21 @@ test('spotify-importers: handleSpotifyImport and /api/spotify-library preserve a
 });
 
 test('playback-queue: playing from favorites queues all liked songs instead of truncating to single-track autoplay', () => {
-  const part07 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-07.js'), 'utf8');
-  assert.ok(!/isAutoplayContext\s*=[\s\S]*?context === 'favorites'/.test(part07), 'context === "favorites" must not be classified as isAutoplayContext');
-  assert.match(part07, /isAutoplayContext\s*=[\s\S]*?\(context === 'search' \|\| context === 'history'\)/, 'only transient single-track contexts (search/history) should trigger single-track autoplay queueing');
+  const playbackSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/features/playback/player.js'), 'utf8');
+  assert.ok(!/isAutoplayContext\s*=[\s\S]*?context === 'favorites'/.test(playbackSrc), 'context === "favorites" must not be classified as isAutoplayContext');
+  assert.match(playbackSrc, /isAutoplayContext\s*=[\s\S]*?\(context === 'search' \|\| context === 'history'\)/, 'only transient single-track contexts (search/history) should trigger single-track autoplay queueing');
 });
 
 test('album-navigation: clicking album column or context menu navigates to album view', () => {
-  const part16 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-16.js'), 'utf8');
-  assert.match(part16, /function openTrackAlbum\(track,\s*albumName\)/, 'openTrackAlbum must be defined');
-  assert.match(part16, /window\.openTrackAlbum\s*=\s*openTrackAlbum/, 'openTrackAlbum must be exposed on window');
+  const searchSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/features/search/search.js'), 'utf8');
+  assert.match(searchSrc, /function openTrackAlbum\(track,\s*albumName\)/, 'openTrackAlbum must be defined');
+  assert.match(searchSrc, /window\.openTrackAlbum\s*=\s*openTrackAlbum/, 'openTrackAlbum must be exposed on window');
 
-  const part19 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-19.js'), 'utf8');
-  assert.match(part19, /const albumEl = e\.target\.closest\('\.track-row-col-album'\)/, 'track row click must detect album column');
-  assert.match(part19, /openTrackAlbum\(track,\s*albumName\)/, 'album click must invoke openTrackAlbum');
-
-  const part18 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-18.js'), 'utf8');
-  assert.match(part18, /id:\s*'go-to-album'/, 'context menu must provide Go to album option');
-  assert.match(part18, /id:\s*'go-to-artist'/, 'context menu must provide Go to artist option');
+  const trackRowsSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/features/library/track-rows.js'), 'utf8');
+  assert.match(trackRowsSrc, /const albumEl = e\.target\.closest\('\.track-row-col-album'\)/, 'track row click must detect album column');
+  assert.match(trackRowsSrc, /openTrackAlbum\(track,\s*albumName\)/, 'album click must invoke openTrackAlbum');
+  assert.match(trackRowsSrc, /id:\s*'go-to-album'/, 'context menu must provide Go to album option');
+  assert.match(trackRowsSrc, /id:\s*'go-to-artist'/, 'context menu must provide Go to artist option');
 
   const trackRowsCss = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/components/track-rows.css'), 'utf8');
   assert.match(trackRowsCss, /\.track-row-col-album\s*\{[\s\S]*?cursor:\s*pointer;/);

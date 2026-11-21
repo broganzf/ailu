@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { setupStorageAndWindow } = require('../src/main/window-state');
+const { setupStorageAndWindow } = require('../src/main/services/window-state');
 
 test('window-state: getResponsiveWindowBounds returns full workArea when isMaximized is true', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ailu-win-test-'));

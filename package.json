@@ -7,20 +7,33 @@
   },
   "scripts": {
     "build": "node scripts/build-renderer.js",
-    "lint": "eslint --max-warnings=0 src/main src/server src/shared src/renderer plugin scripts test library-tools.js search-text.js && node scripts/check-css.js",
+    "lint": "eslint --max-warnings=0 src/main src/server src/shared src/renderer plugin scripts test && node scripts/check-css.js",
+    "check:budget": "node scripts/check-size-budget.js",
+    "prestart": "node scripts/build-renderer.js",
     "pretest": "node scripts/build-renderer.js",
     "start": "electron .",
     "test": "node --test",
     "test:live": "AILU_LIVE_TESTS=1 node --test",
+    "bench": "node scripts/bench.js",
     "dist": "npm run build && electron-builder",
     "release": "npm version patch && git push --follow-tags",
     "release:minor": "npm version minor && git push --follow-tags",
     "release:major": "npm version major && git push --follow-tags"
   },
-  "keywords": [],
+  "keywords": [
+    "music-player",
+    "audio",
+    "electron",
+    "youtube-music",
+    "soundcloud",
+    "lyrics",
+    "equalizer",
+    "offline",
+    "desktop"
+  ],
   "author": "brogan",
   "license": "MIT",
-  "description": "Ailu",
+  "description": "A modern desktop audio suite and media player for YouTube Music, YouTube, SoundCloud, and offline local libraries.",
   "homepage": "https://github.com/broganzf/ailu",
   "repository": {
     "type": "git",
@@ -33,14 +46,19 @@
     "eslint": "^10.15.0"
   },
   "dependencies": {
-    "cfonts": "^3.3.1",
     "discord-rpc": "^4.0.1",
     "electron-updater": "^6.8.9"
   },
   "productName": "Ailu",
   "build": {
-    "appId": "io.github.rootscripts.ailu",
+    "appId": "io.github.broganzf.ailu",
     "productName": "Ailu",
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US",
+      "ru",
+      "uk"
+    ],
     "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "dist"
@@ -49,11 +67,15 @@
       "src/**/*",
       "!src/storage.json",
       "!src/**/*.map",
-      "!src/renderer/parts/**/*",
+      "!src/renderer/features/**/*",
+      "!src/renderer/modules/**/*",
+      "!src/renderer/styles/**/*",
+      "!src/renderer/styles.css",
+      "!src/renderer/index.html",
+      "!src/renderer/main.js",
       "assets/**/*",
       "!assets/devsize/**/*",
       "!assets/Tone.js",
-      "vendor/**/*",
       "package.json"
     ],
     "win": {
@@ -77,6 +99,18 @@
       "target": [
         {
           "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "rpm",
           "arch": [
             "x64"
           ]

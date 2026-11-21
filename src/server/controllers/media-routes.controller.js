@@ -282,6 +282,39 @@ async function handleMediaImageRoute(req, res, parsedUrl) {
   return false;
 }
 
+const lyricsWordsCache = new Map();
+const lyricsWordsInFlight = new Map();
+
+async function getCachedLyricWords(title, artist, duration, isrc, providers) {
+  const key = `${String(artist || '').trim().toLowerCase()}::${String(title || '').trim().toLowerCase()}::${String(providers || '').trim().toLowerCase()}`;
+  if (lyricsWordsCache.has(key)) {
+    return lyricsWordsCache.get(key);
+  }
+  if (lyricsWordsInFlight.has(key)) {
+    return lyricsWordsInFlight.get(key);
+  }
+  const job = (async () => {
+    const lines = await fetchAggregatedLyricWords(title, artist, duration, isrc, providers);
+    const result = (lines && lines.length > 0)
+      ? { success: true, lines, provider: lines.provider || 'auto' }
+      : { success: false, lines: [] };
+    if (lyricsWordsCache.size > 250) {
+      const first = lyricsWordsCache.keys().next().value;
+      lyricsWordsCache.delete(first);
+    }
+    lyricsWordsCache.set(key, result);
+    return result;
+  })();
+  lyricsWordsInFlight.set(key, job);
+  try {
+    return await job;
+  } finally {
+    if (lyricsWordsInFlight.get(key) === job) {
+      lyricsWordsInFlight.delete(key);
+    }
+  }
+}
+
 async function handleMediaLyricsProxyRoute(req, res, parsedUrl) {
   if (parsedUrl.pathname === '/api/audio-proxy') {
     const targetUrl = parsedUrl.query.url || '';
@@ -305,12 +338,10 @@ async function handleMediaLyricsProxyRoute(req, res, parsedUrl) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'application/json');
     try {
-      const lines = await fetchAggregatedLyricWords(title, artist, duration, isrc, providers);
-      if (lines && lines.length > 0) {
-        res.writeHead(200);
-        res.end(JSON.stringify({ success: true, lines: lines, provider: lines.provider || 'auto' }));
-        return true;
-      }
+      const payload = await getCachedLyricWords(title, artist, duration, isrc, providers);
+      res.writeHead(200);
+      res.end(JSON.stringify(payload));
+      return true;
     } catch (_) {}
     res.writeHead(200);
     res.end(JSON.stringify({ success: false, lines: [] }));

@@ -43,6 +43,8 @@ function initSearchController(deps) {
 const YTM_SONGS_PARAMS = 'EgWKAQIIAWoMEA4QChADEAQQCRAF';
 const YTM_ARTISTS_PARAMS = 'EgWKAQIgAWoMEA4QChADEAQQCRAF';
 const YTM_PLAYLISTS_PARAMS = 'EgWKAQIoAWoMEA4QChADEAQQCRAF';
+const searchYtmInflight = new Map();
+const searchPoolInflight = new Map();
 
 async function ytmSearchRequest(query, params = YTM_SONGS_PARAMS, attempt = 0, timeoutMs = 10000, maxRetries = 2) {
   const reqBody = {
@@ -227,39 +229,49 @@ async function searchYtmTracks(query, limit = 16) {
   if (searchCache.has(cacheKey)) {
     return searchCache.get(cacheKey);
   }
-  try {
-    const json = await ytmSearchRequest(query);
-    const songs = parseYtmSongs(json).slice(0, limit);
-    const tracks = songs.map(s => {
-      ytArtistCache.set(s.id, s.artist);
-      return {
-        id: s.id,
-        title: s.title,
-        artist: s.artist,
-        album: s.album || '',
-        duration: s.duration || 180,
-        thumbnail: s.thumbnail || `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`,
-        url: `https://www.youtube.com/watch?v=${s.id}`,
-        platform: 'youtube',
-        isExplicit: !!s.isExplicit
-      };
-    });
-    if (tracks.length > 0) {
-      searchCache.set(cacheKey, tracks);
-      setTimeout(() => { searchCache.delete(cacheKey); }, 300000);
-    }
-    return tracks;
-  } catch (e) {
-    try {
-      const dy = await directYoutubeSearch(query, true);
-      return (dy || []).slice(0, limit).map(t => ({
-        ...t,
-        platform: 'youtube'
-      }));
-    } catch (_) {
-      return [];
-    }
+  if (searchYtmInflight.has(cacheKey)) {
+    return searchYtmInflight.get(cacheKey);
   }
+  const inflight = (async () => {
+    try {
+      const json = await ytmSearchRequest(query);
+      const songs = parseYtmSongs(json).slice(0, limit);
+      const tracks = songs.map(s => {
+        ytArtistCache.set(s.id, s.artist);
+        return {
+          id: s.id,
+          title: s.title,
+          artist: s.artist,
+          album: s.album || '',
+          duration: s.duration || 180,
+          thumbnail: s.thumbnail || `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`,
+          url: `https://www.youtube.com/watch?v=${s.id}`,
+          platform: 'youtube',
+          isExplicit: !!s.isExplicit
+        };
+      });
+      if (tracks.length > 0) {
+        setCachedSearchEntry(cacheKey, tracks, 300000);
+      }
+      return tracks;
+    } catch (e) {
+      try {
+        const dy = await directYoutubeSearch(query, true);
+        return (dy || []).slice(0, limit).map(t => ({
+          ...t,
+          platform: 'youtube'
+        }));
+      } catch (_) {
+        return [];
+      }
+    }
+  })().finally(() => {
+    if (searchYtmInflight.get(cacheKey) === inflight) {
+      searchYtmInflight.delete(cacheKey);
+    }
+  });
+  searchYtmInflight.set(cacheKey, inflight);
+  return inflight;
 }
 
 function cleanTitleForMatching(t) {
@@ -276,7 +288,9 @@ function fetchDeezerExplicitTitles(query) {
     const cleanQ = (query || '').replace(/\s*(official|audio|video|lyrics|клип|трек|slowed|reverb)\b/gi, '').trim();
     if (!cleanQ) return resolve([]);
     const url = `https://api.deezer.com/search?q=${encodeURIComponent(cleanQ)}&limit=50`;
-    const req = https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 4000 }, (res) => {
+    const reqOpts = { headers: { 'User-Agent': 'Mozilla/5.0' }, family: 4, timeout: 4000 };
+    if (keepAliveHttpsAgent) reqOpts.agent = keepAliveHttpsAgent;
+    const req = https.get(url, reqOpts, (res) => {
       let d = '';
       res.on('data', c => d += c);
       res.on('end', () => {
@@ -466,6 +480,48 @@ async function fetchAiluLibraryPool(qStr) {
   return cleanSearchResults(ytmList.concat(scList), qStr);
 }
 
+async function resolveSearchPool(platform, qStr, poolCacheKey) {
+  const cached = searchCache.get(poolCacheKey);
+  if (Array.isArray(cached)) return cached;
+  if (searchPoolInflight.has(poolCacheKey)) {
+    return searchPoolInflight.get(poolCacheKey);
+  }
+  const inflight = (async () => {
+    let pool = [];
+    if (platform === 'ailulibrary') {
+      pool = await fetchAiluLibraryPool(qStr);
+    } else if (platform === 'soundcloud') {
+      pool = (await fetchSoundCloudSearch(qStr, 40).catch(() => [])) || [];
+      pool = cleanSearchResults(pool, qStr);
+    } else if (platform === 'youtube') {
+      pool = (await directYoutubeSearch(qStr, false, 40).catch(() => [])) || [];
+      pool = cleanSearchResults(pool, qStr);
+      if (pool.length === 0) {
+        pool = await fetchMetadataSearchFallback(qStr, 30);
+      }
+    } else {
+      const ytmTracks = (await ytmusicSearch(qStr).catch(() => [])) || [];
+      if (ytmTracks.length > 0) {
+        pool = [...ytmTracks];
+      } else {
+        pool = (await directYoutubeSearch(qStr, false, 40).catch(() => [])) || [];
+      }
+      pool = cleanSearchResults(pool, qStr);
+      if (pool.length === 0) {
+        pool = await fetchMetadataSearchFallback(qStr, 30);
+      }
+    }
+    setCachedSearchEntry(poolCacheKey, pool, 300000);
+    return pool;
+  })().finally(() => {
+    if (searchPoolInflight.get(poolCacheKey) === inflight) {
+      searchPoolInflight.delete(poolCacheKey);
+    }
+  });
+  searchPoolInflight.set(poolCacheKey, inflight);
+  return inflight;
+}
+
 async function handleSearch(req, res, query, platform = 'ytmusic', limit = 12, offset = 0) {
   limit = Math.max(1, parseInt(limit, 10) || 12);
   offset = Math.max(0, parseInt(offset, 10) || 0);
@@ -476,133 +532,7 @@ async function handleSearch(req, res, query, platform = 'ytmusic', limit = 12, o
   }
 
   const poolCacheKey = `pool:${platform}:${qStr.toLowerCase()}`;
-  let pool = searchCache.get(poolCacheKey);
-
-  if (offset === 0 && (!pool || !Array.isArray(pool))) {
-    if (platform === 'ailulibrary') {
-      pool = await fetchAiluLibraryPool(qStr);
-      const ailuCacheKey = `pool:ailulibrary:${qStr.toLowerCase()}`;
-      searchCache.set(ailuCacheKey, pool);
-      setTimeout(() => { searchCache.delete(ailuCacheKey); }, 300000);
-      const sliced = pool.slice(0, limit);
-      await Promise.all(sliced.map(async t => {
-        if (t.isCached === undefined && t.id) {
-          t.isCached = !!(await findCachedFile(t.id));
-        }
-      }));
-      if (sliced[0] && (sliced[0].url || sliced[0].id)) {
-        prefetchTrack(sliced[0].url, sliced[0].id, sliced[0].platform || 'youtube', 'medium', sliced[0].title, sliced[0].artist).catch(() => {});
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({
-        success: true,
-        tracks: sliced,
-        hasMore: limit < pool.length
-      }));
-    }
-
-    if (platform === 'soundcloud') {
-      pool = (await fetchSoundCloudSearch(qStr, 40).catch(() => [])) || [];
-      pool = cleanSearchResults(pool, qStr);
-      searchCache.set(poolCacheKey, pool);
-      setTimeout(() => { searchCache.delete(poolCacheKey); }, 300000);
-      const sliced = pool.slice(0, limit);
-      await Promise.all(sliced.map(async t => {
-        if (t.isCached === undefined && t.id) {
-          t.isCached = !!(await findCachedFile(t.id));
-        }
-      }));
-      if (sliced[0] && (sliced[0].url || sliced[0].id)) {
-        prefetchTrack(sliced[0].url, sliced[0].id, sliced[0].platform || 'soundcloud', 'medium', sliced[0].title, sliced[0].artist).catch(() => {});
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({
-        success: true,
-        tracks: sliced,
-        hasMore: limit < pool.length
-      }));
-    }
-
-    if (platform === 'youtube') {
-      pool = (await directYoutubeSearch(qStr, false, 40).catch(() => [])) || [];
-      pool = cleanSearchResults(pool, qStr);
-      if (pool.length === 0) {
-        pool = await fetchMetadataSearchFallback(qStr, 30);
-      }
-      searchCache.set(poolCacheKey, pool);
-      setTimeout(() => { searchCache.delete(poolCacheKey); }, 300000);
-      const sliced = pool.slice(0, limit);
-      await Promise.all(sliced.map(async t => {
-        if (t.isCached === undefined && t.id) {
-          t.isCached = !!(await findCachedFile(t.id));
-        }
-      }));
-      if (sliced[0] && (sliced[0].url || sliced[0].id)) {
-        prefetchTrack(sliced[0].url, sliced[0].id, sliced[0].platform || 'youtube', 'medium', sliced[0].title, sliced[0].artist).catch(() => {});
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({
-        success: true,
-        tracks: sliced,
-        hasMore: limit < pool.length
-      }));
-    }
-
-    if (platform === 'ytmusic') {
-      const ytmTracks = (await ytmusicSearch(qStr).catch(() => [])) || [];
-      if (ytmTracks.length > 0) {
-        pool = [...ytmTracks];
-      } else {
-        pool = (await directYoutubeSearch(qStr, false, 40).catch(() => [])) || [];
-      }
-      pool = cleanSearchResults(pool, qStr);
-      if (pool.length === 0) {
-        pool = await fetchMetadataSearchFallback(qStr, 30);
-      }
-      searchCache.set(poolCacheKey, pool);
-      setTimeout(() => { searchCache.delete(poolCacheKey); }, 300000);
-      const sliced = pool.slice(0, limit);
-      await Promise.all(sliced.map(async t => {
-        if (t.isCached === undefined && t.id) {
-          t.isCached = !!(await findCachedFile(t.id));
-        }
-      }));
-      if (sliced[0] && (sliced[0].url || sliced[0].id)) {
-        prefetchTrack(sliced[0].url, sliced[0].id, sliced[0].platform || 'youtube', 'medium', sliced[0].title, sliced[0].artist).catch(() => {});
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({
-        success: true,
-        tracks: sliced,
-        hasMore: limit < pool.length
-      }));
-    }
-  }
-
-  if (!pool || !Array.isArray(pool)) {
-    if (platform === 'ailulibrary') {
-      pool = await fetchAiluLibraryPool(qStr);
-    } else if (platform === 'soundcloud') {
-      pool = (await fetchSoundCloudSearch(qStr, 40).catch(() => [])) || [];
-    } else if (platform === 'youtube') {
-      pool = (await directYoutubeSearch(qStr, false, 40).catch(() => [])) || [];
-    } else {
-      const ytmTracks = (await ytmusicSearch(qStr).catch(() => [])) || [];
-      if (ytmTracks.length > 0) {
-        pool = [...ytmTracks];
-      } else {
-        pool = (await directYoutubeSearch(qStr, false, 40).catch(() => [])) || [];
-      }
-    }
-    if (platform !== 'ailulibrary') {
-      pool = cleanSearchResults(pool, qStr);
-      if ((platform === 'ytmusic' || platform === 'youtube') && pool.length === 0) {
-        pool = await fetchMetadataSearchFallback(qStr, 30);
-      }
-    }
-    searchCache.set(poolCacheKey, pool);
-    setTimeout(() => { searchCache.delete(poolCacheKey); }, 300000);
-  }
+  const pool = await resolveSearchPool(platform, qStr, poolCacheKey);
 
   const sliced = pool.slice(offset, offset + limit);
   await Promise.all(sliced.map(async t => {
@@ -612,7 +542,7 @@ async function handleSearch(req, res, query, platform = 'ytmusic', limit = 12, o
   }));
 
   if (offset === 0 && sliced[0] && (sliced[0].url || sliced[0].id)) {
-    prefetchTrack(sliced[0].url, sliced[0].id, sliced[0].platform || 'youtube', 'medium', sliced[0].title, sliced[0].artist).catch(() => {});
+    prefetchTrack(sliced[0].url, sliced[0].id, sliced[0].platform || (platform === 'soundcloud' ? 'soundcloud' : 'youtube'), 'medium', sliced[0].title, sliced[0].artist).catch(() => {});
   }
 
   const result = {

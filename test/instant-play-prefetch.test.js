@@ -82,9 +82,9 @@ test('instant-play: server prefetchTrack uses live bound port, honors quality, a
 });
 
 test('instant-play: renderer prefetchVisibleTracks and priority enqueueStreamPrefetch warm YouTube & imported Spotify tracks and prioritize hover', async () => {
-  const part17 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-17.js'), 'utf8');
-  const start = part17.indexOf('  const streamPrefetchQueue = [];');
-  const end = part17.indexOf('  function setSearchIconCover', start);
+  const searchSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/features/search/search.js'), 'utf8');
+  const start = searchSrc.indexOf('function pumpStreamPrefetch(');
+  const end = searchSrc.indexOf('function setSearchIconCover(', start);
   assert.ok(start > 0 && end > start);
 
   const fetchOrder = [];
@@ -96,10 +96,21 @@ test('instant-play: renderer prefetchVisibleTracks and priority enqueueStreamPre
     localStorage: {
       getItem: (k) => (k === 'ailu_audio_quality' ? 'high' : null)
     },
-    state: { serverPort: 38472, platform: 'ytmusic' },
-    getTrackCanonicalId: (t) => t.id || `${t.artist}::${t.title}`,
-    isStaticTikTokTrack: () => false,
-    warmUpNextAudioBuffer: (u) => warmedBytes.push(u),
+    app: {
+      vars: {
+        state: { serverPort: 38472, platform: 'ytmusic' },
+        isStaticTikTokTrack: () => false
+      },
+      fn: {
+        getTrackCanonicalId: (t) => t.id || `${t.artist}::${t.title}`,
+        warmUpNextAudioBuffer: (u) => warmedBytes.push(u)
+      }
+    },
+    streamPrefetchQueue: [],
+    streamPrefetchActive: 0,
+    STREAM_PREFETCH_MAX: 2,
+    SEARCH_STREAM_PREFETCH_LIMIT: 5,
+    prefetchedTrackKeys: new Set(),
     fetch: async (url) => {
       const parsed = new URL(url);
       const title = parsed.searchParams.get('title');
@@ -118,7 +129,7 @@ test('instant-play: renderer prefetchVisibleTracks and priority enqueueStreamPre
   };
 
   vm.runInNewContext(
-    `${part17.slice(start, end)}\nglobalThis.__hooks = { prefetchVisibleTracks, enqueueStreamPrefetch };`,
+    `${searchSrc.slice(start, end)}\nglobalThis.__hooks = { prefetchVisibleTracks, enqueueStreamPrefetch };`,
     sandbox
   );
 
@@ -149,8 +160,8 @@ test('instant-play: renderer prefetchVisibleTracks and priority enqueueStreamPre
 });
 
 test('instant-play: playTrack fast-path validates TTL/quality and hides trackLoadingOverlay', () => {
-  const part07 = fs.readFileSync(path.join(__dirname, '../src/renderer/parts/app-part-07.js'), 'utf8');
-  assert.match(part07, /PRELOAD_TTL_MS\s*=\s*45\s*\*\s*60\s*\*\s*1000/);
-  assert.match(part07, /isPreloadQualityMatch/);
-  assert.match(part07, /if\s*\(el\.trackLoadingOverlay\)\s*el\.trackLoadingOverlay\.classList\.add\('hidden'\)/);
+  const playbackSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/features/playback/player.js'), 'utf8');
+  assert.match(playbackSrc, /PRELOAD_TTL_MS\s*=\s*45\s*\*\s*60\s*\*\s*1000/);
+  assert.match(playbackSrc, /isPreloadQualityMatch/);
+  assert.match(playbackSrc, /if\s*\((?:app\.vars\.)?el\.trackLoadingOverlay\)\s*(?:app\.vars\.)?el\.trackLoadingOverlay\.classList\.add\('hidden'\)/);
 });

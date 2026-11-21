@@ -6,7 +6,7 @@ body.perf #album-hero-fx {
   opacity: 0.55 !important;
 }
 
-.main-content:has(#view-album.active) {
+.main-content[data-active-view="album"] {
   overflow: hidden !important;
   padding-bottom: 0 !important;
 }

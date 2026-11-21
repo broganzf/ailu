@@ -831,7 +831,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   }
 
   // 2. Check local disk cache / downloaded tracks
-  let cachedFile = (!bust && cleanId) ? await findCachedFile(cleanId) : null;
+  let cachedFile = (!bust && cleanId) ? await findCachedFile(cleanId, { touch: true }) : null;
   if (!bust && !cachedFile && (title || artist)) {
     cachedFile = findCachedFileByMeta(title, artist);
   }

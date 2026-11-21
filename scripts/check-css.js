@@ -87,8 +87,8 @@ if (failures > 0) {
 const bundlePath = path.join(stylesRoot, 'app.bundle.js');
 if (fs.existsSync(bundlePath)) {
   const bundleSrc = fs.readFileSync(bundlePath, 'utf8');
-  if (/\/\/\s*(?:---\s*)?app-part-\d+\.js/.test(bundleSrc)) {
-    console.error('[check-css] Found leaked app-part banner comment inside app.bundle.js');
+  if (/\/\/\s*(?:---\s*)?(?:app-part-\d+\.js|feature:\s*)/.test(bundleSrc)) {
+    console.error('[check-css] Found leaked feature/part banner comment inside app.bundle.js');
     process.exit(1);
   }
 }

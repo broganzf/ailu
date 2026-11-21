@@ -15,6 +15,22 @@ let getYtAuthHeaders = () => ({});
 let boundMap = (m, max) => m;
 let YT_COOKIES_FILE = '';
 let ytContentLengthByUrl = new Map();
+let ytCookiesExistsCache = { file: '', exists: false, checkedAt: 0 };
+const YT_COOKIES_CACHE_TTL_MS = 10000;
+
+function hasYtLoginCookies() {
+  if (!YT_COOKIES_FILE) return false;
+  const now = Date.now();
+  if (ytCookiesExistsCache.file === YT_COOKIES_FILE && (now - ytCookiesExistsCache.checkedAt) < YT_COOKIES_CACHE_TTL_MS) {
+    return ytCookiesExistsCache.exists;
+  }
+  let exists = false;
+  try {
+    exists = fs.existsSync(YT_COOKIES_FILE);
+  } catch (_) {}
+  ytCookiesExistsCache = { file: YT_COOKIES_FILE, exists, checkedAt: now };
+  return exists;
+}
 
 function initAudioProxyController(deps) {
   if (deps.logger) logger = deps.logger;
@@ -22,7 +38,10 @@ function initAudioProxyController(deps) {
   if (deps.evictStreamCache) evictStreamCache = deps.evictStreamCache;
   if (deps.getYtAuthHeaders) getYtAuthHeaders = deps.getYtAuthHeaders;
   if (deps.boundMap) boundMap = deps.boundMap;
-  if (deps.YT_COOKIES_FILE) YT_COOKIES_FILE = deps.YT_COOKIES_FILE;
+  if (deps.YT_COOKIES_FILE) {
+    YT_COOKIES_FILE = deps.YT_COOKIES_FILE;
+    ytCookiesExistsCache.checkedAt = 0;
+  }
   if (deps.ytContentLengthByUrl) ytContentLengthByUrl = deps.ytContentLengthByUrl;
 }
 
@@ -198,7 +217,7 @@ async function pipeUpstreamRangeNoHeaders(req, res, tailUrl, startByte, endByte,
   if (isGv) {
     const cParam = (parsed.searchParams.get('c') || '').toUpperCase();
     forward['user-agent'] = googleVideoUserAgent(parsed);
-    if ((cParam === 'WEB' || cParam === 'WEB_REMIX' || cParam === 'TVHTML5') && YT_COOKIES_FILE && fs.existsSync(YT_COOKIES_FILE)) {
+    if ((cParam === 'WEB' || cParam === 'WEB_REMIX' || cParam === 'TVHTML5') && hasYtLoginCookies()) {
       const authHdrs = getYtAuthHeaders();
       if (authHdrs && authHdrs.Cookie) forward['cookie'] = authHdrs.Cookie;
     }
@@ -358,7 +377,7 @@ async function handleAudioProxy(req, res, targetUrl, redirectsLeft = 5, origUrl 
       }
       const cParam = (parsed.searchParams.get('c') || '').toUpperCase();
       forward['user-agent'] = googleVideoUserAgent(parsed);
-      if ((cParam === 'WEB' || cParam === 'WEB_REMIX' || cParam === 'TVHTML5') && fs.existsSync(YT_COOKIES_FILE)) {
+      if ((cParam === 'WEB' || cParam === 'WEB_REMIX' || cParam === 'TVHTML5') && hasYtLoginCookies()) {
         const authHdrs = getYtAuthHeaders();
         if (authHdrs && authHdrs.Cookie) forward['cookie'] = authHdrs.Cookie;
       }

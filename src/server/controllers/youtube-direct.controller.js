@@ -29,19 +29,20 @@ function redactProxyCredentials(str) {
   return String(str || '').replace(/([a-z0-9+.-]+:\/\/)([^/@\s]+@)/gi, '$1[REDACTED]@');
 }
 
-function sweepStaleCookieJars(dir) {
+let cookieSweepScheduled = false;
+
+async function sweepStaleCookieJars(dir) {
   if (!dir) return;
   try {
-    if (!fs.existsSync(dir)) return;
+    const files = await fs.promises.readdir(dir);
     const now = Date.now();
-    const files = fs.readdirSync(dir);
     for (const file of files) {
       if (file.startsWith('.yt-cookies-') && file.endsWith('.tmp')) {
         const fullPath = path.join(dir, file);
         try {
-          const stat = fs.statSync(fullPath);
+          const stat = await fs.promises.stat(fullPath);
           if (now - stat.mtimeMs > 10 * 60 * 1000) {
-            fs.unlinkSync(fullPath);
+            await fs.promises.unlink(fullPath);
           }
         } catch (_) {}
       }
@@ -49,7 +50,14 @@ function sweepStaleCookieJars(dir) {
   } catch (_) {}
 }
 
-sweepStaleCookieJars(process.env.AILU_DATA_DIR || path.join(os.homedir(), '.ailu'));
+function scheduleStaleCookieJarSweep(dir) {
+  if (cookieSweepScheduled || process.env.NODE_TEST_CONTEXT || !dir) return;
+  cookieSweepScheduled = true;
+  const timer = setTimeout(() => {
+    sweepStaleCookieJars(dir).catch(() => {});
+  }, 5000);
+  if (typeof timer.unref === 'function') timer.unref();
+}
 
 function initYoutubeDirectController(deps) {
   if (deps.keepAliveHttpsAgent) keepAliveHttpsAgent = deps.keepAliveHttpsAgent;
@@ -62,7 +70,7 @@ function initYoutubeDirectController(deps) {
   if (deps.hasYtLoginCookies) hasYtLoginCookies = deps.hasYtLoginCookies;
   if (deps.DATA_DIR) {
     DATA_DIR = deps.DATA_DIR;
-    sweepStaleCookieJars(DATA_DIR);
+    scheduleStaleCookieJarSweep(DATA_DIR);
   }
   if (deps.logger) logger = deps.logger;
   if (deps.clearBinaryCache) clearBinaryCache = deps.clearBinaryCache;
@@ -148,7 +156,11 @@ async function httpGetJson(url, timeoutMs = 6000, extraHeaders = {}) {
       const parsed = new URL(url);
       const mod = parsed.protocol === 'http:' ? http : https;
       const headers = Object.assign({ 'User-Agent': 'Ailu' }, extraHeaders);
-      const req = mod.get(url, { family: 4, headers, timeout: timeoutMs }, (res) => {
+      const reqOpts = { family: 4, headers, timeout: timeoutMs };
+      if (parsed.protocol === 'https:' && keepAliveHttpsAgent) {
+        reqOpts.agent = keepAliveHttpsAgent;
+      }
+      const req = mod.get(url, reqOpts, (res) => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
           res.resume();
           return resolve(null);

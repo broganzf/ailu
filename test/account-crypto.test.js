@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { encryptAccount, decryptAccount } = require('../src/main/account-crypto');
+const { encryptAccount, decryptAccount } = require('../src/main/services/account-crypto');
 
 test('account-crypto: roundtrips passphrase-protected v2 AILU payloads', () => {
   const payload = { user: 'ailu', playlists: [{ id: 'p1', name: 'Favorites' }] };

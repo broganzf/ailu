@@ -5,6 +5,8 @@ const { parseRequestUrl } = require('../utils/network');
 let serverCountryChartCache = new Map();
 let serverTrendingCache = {};
 let hotPicksCache = { data: null, expires: 0 };
+const topChartInflight = new Map();
+const trendingInflight = new Map();
 
 let fetchYandexRussiaChart = null;
 let fetchYtmCountryChart = null;
@@ -58,67 +60,79 @@ async function handleTopChart(req, res) {
     return true;
   }
 
-  const loadJob = async () => {
-    let tracks = [];
-    if (country === 'ru') {
-      tracks = await fetchYandexRussiaChart().catch(() => []);
-    } else if (country === 'global') {
-      tracks = await fetchYtmCountryChart('global').catch(() => []);
-      if (!tracks || tracks.length < 8) {
-        const dzTracks = await fetchDeezerChart(40).catch(() => []);
-        if (dzTracks && dzTracks.length > 0) tracks = dedupeTrendingTracks([...(tracks || []), ...dzTracks]);
-      }
-    } else {
-      const [ytmTracks, itTracks] = await Promise.all([
-        fetchYtmCountryChart(country).catch(() => []),
-        fetchItunesTopSongs(40, country).catch(() => [])
-      ]);
-      tracks = (ytmTracks && ytmTracks.length >= 8)
-        ? ytmTracks
-        : dedupeTrendingTracks([...(ytmTracks || []), ...(itTracks || [])]);
-      if (!tracks || tracks.length < 6) {
-        const lfmTracks = await fetchLastFmCountryChart(country).catch(() => []);
-        if (lfmTracks && lfmTracks.length > 0) {
-          tracks = dedupeTrendingTracks([...(tracks || []), ...lfmTracks]);
+  let inflight = topChartInflight.get(country);
+  if (!inflight) {
+    const loadJob = async () => {
+      let tracks = [];
+      if (country === 'ru') {
+        tracks = await fetchYandexRussiaChart().catch(() => []);
+      } else if (country === 'global') {
+        tracks = await fetchYtmCountryChart('global').catch(() => []);
+        if (!tracks || tracks.length < 8) {
+          const dzTracks = await fetchDeezerChart(40).catch(() => []);
+          if (dzTracks && dzTracks.length > 0) tracks = dedupeTrendingTracks([...(tracks || []), ...dzTracks]);
+        }
+      } else {
+        const [ytmTracks, itTracks] = await Promise.all([
+          fetchYtmCountryChart(country).catch(() => []),
+          fetchItunesTopSongs(40, country).catch(() => [])
+        ]);
+        tracks = (ytmTracks && ytmTracks.length >= 8)
+          ? ytmTracks
+          : dedupeTrendingTracks([...(ytmTracks || []), ...(itTracks || [])]);
+        if (!tracks || tracks.length < 6) {
+          const lfmTracks = await fetchLastFmCountryChart(country).catch(() => []);
+          if (lfmTracks && lfmTracks.length > 0) {
+            tracks = dedupeTrendingTracks([...(tracks || []), ...lfmTracks]);
+          }
         }
       }
-    }
-    return tracks || [];
-  };
+      return tracks || [];
+    };
 
-  let tracks = await Promise.race([
-    loadJob(),
-    new Promise((resolve) => setTimeout(() => resolve([]), 9500))
-  ]);
+    inflight = (async () => {
+      let tracks = await Promise.race([
+        loadJob(),
+        new Promise((resolve) => setTimeout(() => resolve([]), 9500))
+      ]);
 
-  if ((!tracks || tracks.length === 0) && country === 'global') {
-    tracks = await fetchDeezerChart(40).catch(() => []);
+      if ((!tracks || tracks.length === 0) && country === 'global') {
+        tracks = await fetchDeezerChart(40).catch(() => []);
+      }
+
+      tracks = (tracks || []).slice(0, 50);
+      tracks.forEach((track, idx) => {
+        if (!track.listenersText) {
+          const listeners = getDeterministicListeners(track, idx, tracks.length);
+          track.listeners = listeners;
+          track.listenersText = formatListeners(listeners);
+        }
+        if (!track.cover && track.thumbnail) track.cover = track.thumbnail;
+        if (!track.thumbnail && track.cover) track.thumbnail = track.cover;
+        if (!track.platform) track.platform = 'ytmusic';
+      });
+
+      hydrateSavedIdsOnTracks(tracks);
+      enqueueShadowIdHydration(tracks, async (t) => {
+        const q = `${t.artist || ''} - ${t.title || ''}`.trim();
+        const hits = await ytmusicSearch(q, { limit: 1, timeoutMs: 2500, maxRetries: 0, fallback: false }).catch(() => []);
+        return hits && hits[0] ? hits[0] : null;
+      }, 8);
+
+      if (tracks.length > 0) {
+        serverCountryChartCache.set(country, { ts: Date.now(), tracks });
+        boundMap(serverCountryChartCache, 25);
+      }
+      return tracks;
+    })().finally(() => {
+      if (topChartInflight.get(country) === inflight) {
+        topChartInflight.delete(country);
+      }
+    });
+    topChartInflight.set(country, inflight);
   }
 
-  tracks = (tracks || []).slice(0, 50);
-  tracks.forEach((track, idx) => {
-    if (!track.listenersText) {
-      const listeners = getDeterministicListeners(track, idx, tracks.length);
-      track.listeners = listeners;
-      track.listenersText = formatListeners(listeners);
-    }
-    if (!track.cover && track.thumbnail) track.cover = track.thumbnail;
-    if (!track.thumbnail && track.cover) track.thumbnail = track.cover;
-    if (!track.platform) track.platform = 'ytmusic';
-  });
-
-  hydrateSavedIdsOnTracks(tracks);
-  enqueueShadowIdHydration(tracks, async (t) => {
-    const q = `${t.artist || ''} - ${t.title || ''}`.trim();
-    const hits = await ytmusicSearch(q, { limit: 1, timeoutMs: 2500, maxRetries: 0, fallback: false }).catch(() => []);
-    return hits && hits[0] ? hits[0] : null;
-  }, 8);
-
-  if (tracks.length > 0) {
-    serverCountryChartCache.set(country, { ts: Date.now(), tracks });
-    boundMap(serverCountryChartCache, 25);
-  }
-
+  const tracks = await inflight;
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ success: true, country, tracks }));
   return true;
@@ -137,162 +151,174 @@ async function handleTrending(req, res) {
     return true;
   }
 
-  const CIS_SCENE_ARTISTS = ['Платина', 'Toxi$', 'Kai Angel', '9mice', 'FRIENDLY THUG 52 NGG', 'ALBLAK 52', 'kizaru', 'OG Buda', 'MAYOT', 'тёмный принц', 'd2s1', 'madk1d', 'Урал Гайсин', 'BUSHIDO ZHO', 'Heronwater', 'LOVV66', 'SODA LUV', ' SALUKI', 'Скриптонит', 'Три дня дождя', 'Пошлая Молли', 'Автостопом по фазе сна', 'shadowraze', 'zxcursed', 'uglystephan', 'Scally Milano', 'OBLADAET', 'Markul'];
-  const GLOBAL_SCENE_ARTISTS = ['Playboi Carti', 'Ken Carson', 'Destroy Lonely', 'Yeat', 'Travis Scott', 'Don Toliver', 'Future', 'Metro Boomin', 'Central Cee', 'Kendrick Lamar', 'The Weeknd', 'Billie Eilish'];
+  let inflight = trendingInflight.get(cacheKey);
+  if (!inflight) {
+    inflight = (async () => {
+      const CIS_SCENE_ARTISTS = ['Платина', 'Toxi$', 'Kai Angel', '9mice', 'FRIENDLY THUG 52 NGG', 'ALBLAK 52', 'kizaru', 'OG Buda', 'MAYOT', 'тёмный принц', 'd2s1', 'madk1d', 'Урал Гайсин', 'BUSHIDO ZHO', 'Heronwater', 'LOVV66', 'SODA LUV', ' SALUKI', 'Скриптонит', 'Три дня дождя', 'Пошлая Молли', 'Автостопом по фазе сна', 'shadowraze', 'zxcursed', 'uglystephan', 'Scally Milano', 'OBLADAET', 'Markul'];
+      const GLOBAL_SCENE_ARTISTS = ['Playboi Carti', 'Ken Carson', 'Destroy Lonely', 'Yeat', 'Travis Scott', 'Don Toliver', 'Future', 'Metro Boomin', 'Central Cee', 'Kendrick Lamar', 'The Weeknd', 'Billie Eilish'];
 
-  const isCis = (region === 'ru' || region === 'ua' || region === 'kz');
-  const sceneList = isCis ? CIS_SCENE_ARTISTS : GLOBAL_SCENE_ARTISTS;
+      const isCis = (region === 'ru' || region === 'ua' || region === 'kz');
+      const sceneList = isCis ? CIS_SCENE_ARTISTS : GLOBAL_SCENE_ARTISTS;
 
-  const userArtists = artistsParam
-    ? artistsParam.split(/[,;|]/).map(a => a.trim()).filter(Boolean)
-    : [];
+      const userArtists = artistsParam
+        ? artistsParam.split(/[,;|]/).map(a => a.trim()).filter(Boolean)
+        : [];
 
-  const seedArtists = [];
-  const seenArtistNames = new Set();
+      const seedArtists = [];
+      const seenArtistNames = new Set();
 
-  for (const art of userArtists) {
-    if (seedArtists.length >= 3) break;
-    const norm = art.toLowerCase();
-    if (!seenArtistNames.has(norm)) {
-      seenArtistNames.add(norm);
-      seedArtists.push(art);
-    }
-  }
-
-  const shuffledScene = [...sceneList].sort(() => Math.random() - 0.5);
-  for (const rawArt of shuffledScene) {
-    if (seedArtists.length >= 8) break;
-    const art = rawArt.trim();
-    const norm = art.toLowerCase();
-    if (!seenArtistNames.has(norm)) {
-      seenArtistNames.add(norm);
-      seedArtists.push(art);
-    }
-  }
-
-  const fetchPromises = seedArtists.map(async (art) => {
-    const dzUrl = `https://api.deezer.com/search?q=artist:"${encodeURIComponent(art)}"&limit=4`;
-    const dzPromise = httpGetJson(dzUrl, 4000)
-      .then(async (res) => {
-        if (!res?.data?.length) {
-          return httpGetJson(`https://api.deezer.com/search?q=${encodeURIComponent(art)}&limit=4`, 4000).catch(() => null);
+      for (const art of userArtists) {
+        if (seedArtists.length >= 3) break;
+        const norm = art.toLowerCase();
+        if (!seenArtistNames.has(norm)) {
+          seenArtistNames.add(norm);
+          seedArtists.push(art);
         }
-        return res;
-      })
-      .catch(() => null);
+      }
 
-    const ytmPromise = ytmusicSearch(art, 4).catch(() => []);
+      const shuffledScene = [...sceneList].sort(() => Math.random() - 0.5);
+      for (const rawArt of shuffledScene) {
+        if (seedArtists.length >= 8) break;
+        const art = rawArt.trim();
+        const norm = art.toLowerCase();
+        if (!seenArtistNames.has(norm)) {
+          seenArtistNames.add(norm);
+          seedArtists.push(art);
+        }
+      }
 
-    const [dzRes, ytmRes] = await Promise.all([dzPromise, ytmPromise]);
+      const fetchPromises = seedArtists.map(async (art) => {
+        const dzUrl = `https://api.deezer.com/search?q=artist:"${encodeURIComponent(art)}"&limit=4`;
+        const dzPromise = httpGetJson(dzUrl, 4000)
+          .then(async (res) => {
+            if (!res?.data?.length) {
+              return httpGetJson(`https://api.deezer.com/search?q=${encodeURIComponent(art)}&limit=4`, 4000).catch(() => null);
+            }
+            return res;
+          })
+          .catch(() => null);
 
-    const dzTracks = (dzRes && Array.isArray(dzRes.data) ? dzRes.data : []).map(item => {
-      const cover = item.album?.cover_xl || item.album?.cover_big || item.album?.cover_medium || '';
-      return {
-        id: item.id ? `dz-${item.id}` : '',
-        title: item.title || 'Untitled',
-        artist: item.artist?.name || art,
-        thumbnail: cover,
-        cover: cover,
-        duration: Number(item.duration) || 0,
-        platform: 'ytmusic',
-        url: '',
-        rank: item.rank
-      };
-    }).filter(t => t.title && (t.id || t.artist));
+        const ytmPromise = ytmusicSearch(art, 4).catch(() => []);
 
-    const ytmTracks = (Array.isArray(ytmRes) ? ytmRes : []).map(item => ({
-      id: item.id || '',
-      title: item.title || 'Untitled',
-      artist: item.artist || art,
-      thumbnail: item.thumbnail || '',
-      cover: item.thumbnail || '',
-      duration: Number(item.duration) || 0,
-      platform: 'ytmusic',
-      url: item.url || (item.id ? `https://www.youtube.com/watch?v=${item.id}` : '')
-    })).filter(t => t.title && (t.id || t.artist));
+        const [dzRes, ytmRes] = await Promise.all([dzPromise, ytmPromise]);
 
-    return { dzTracks, ytmTracks };
-  });
+        const dzTracks = (dzRes && Array.isArray(dzRes.data) ? dzRes.data : []).map(item => {
+          const cover = item.album?.cover_xl || item.album?.cover_big || item.album?.cover_medium || '';
+          return {
+            id: item.id ? `dz-${item.id}` : '',
+            title: item.title || 'Untitled',
+            artist: item.artist?.name || art,
+            thumbnail: cover,
+            cover: cover,
+            duration: Number(item.duration) || 0,
+            platform: 'ytmusic',
+            url: '',
+            rank: item.rank
+          };
+        }).filter(t => t.title && (t.id || t.artist));
 
-  const artistResults = await Promise.all(fetchPromises);
+        const ytmTracks = (Array.isArray(ytmRes) ? ytmRes : []).map(item => ({
+          id: item.id || '',
+          title: item.title || 'Untitled',
+          artist: item.artist || art,
+          thumbnail: item.thumbnail || '',
+          cover: item.thumbnail || '',
+          duration: Number(item.duration) || 0,
+          platform: 'ytmusic',
+          url: item.url || (item.id ? `https://www.youtube.com/watch?v=${item.id}` : '')
+        })).filter(t => t.title && (t.id || t.artist));
 
-  const rawPool = [];
-  for (let i = 0; i < 4; i++) {
-    for (const res of artistResults) {
-      if (res.dzTracks[i]) rawPool.push(res.dzTracks[i]);
-      if (res.ytmTracks[i]) rawPool.push(res.ytmTracks[i]);
-    }
+        return { dzTracks, ytmTracks };
+      });
+
+      const artistResults = await Promise.all(fetchPromises);
+
+      const rawPool = [];
+      for (let i = 0; i < 4; i++) {
+        for (const res of artistResults) {
+          if (res.dzTracks[i]) rawPool.push(res.dzTracks[i]);
+          if (res.ytmTracks[i]) rawPool.push(res.ytmTracks[i]);
+        }
+      }
+
+      const BAD_PATTERN = /шаман|shaman|газманов|любе|гимн|святая|патриот|матушка/i;
+      const seenKeys = new Set();
+      const artistCounts = new Map();
+      const filtered = [];
+
+      for (const track of rawPool) {
+        if (!track || !track.title || track.title === 'Untitled' || track.title === 'untitled') continue;
+        if (BAD_PATTERN.test(track.title) || BAD_PATTERN.test(track.artist)) continue;
+
+        const normArtist = String(track.artist || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        const normTitle = String(track.title || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        const key = `${normArtist}::${normTitle}`;
+
+        if (seenKeys.has(key)) continue;
+
+        const count = artistCounts.get(normArtist) || 0;
+        if (count >= 2) continue;
+
+        seenKeys.add(key);
+        artistCounts.set(normArtist, count + 1);
+        filtered.push(track);
+      }
+
+      for (let i = filtered.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
+      }
+
+      let tracks = filtered.slice(0, 35);
+
+      if (!tracks || tracks.length === 0) {
+        try {
+          const fallbackArtist = isCis ? 'Платина' : 'Playboi Carti';
+          const ytmSongs = await ytmusicSearch(fallbackArtist, 16);
+          const entries = Array.isArray(ytmSongs) ? ytmSongs : [];
+          tracks = entries.map(item => ({
+            id: item.id || '',
+            title: item.title || 'Untitled',
+            artist: item.artist || 'Unknown artist',
+            thumbnail: item.thumbnail || '',
+            cover: item.thumbnail || '',
+            duration: Number(item.duration) || 0,
+            platform: 'ytmusic',
+            url: item.url || (item.id ? `https://www.youtube.com/watch?v=${item.id}` : '')
+          })).filter(t => t.title && (t.id || t.artist));
+        } catch (_) { tracks = []; }
+      }
+
+      tracks.forEach((track, idx) => {
+        const listeners = getDeterministicListeners(track, idx, tracks.length);
+        track.listeners = listeners;
+        track.listenersText = formatListeners(listeners);
+        if (!track.cover && track.thumbnail) track.cover = track.thumbnail;
+        if (!track.thumbnail && track.cover) track.thumbnail = track.cover;
+        if (!track.platform) track.platform = 'ytmusic';
+      });
+
+      hydrateSavedIdsOnTracks(tracks);
+      enqueueShadowIdHydration(tracks, async (t) => {
+        const q = `${t.artist || ''} - ${t.title || ''}`.trim();
+        const hits = await ytmusicSearch(q, { limit: 1, timeoutMs: 2500, maxRetries: 0, fallback: false }).catch(() => []);
+        return hits && hits[0] ? hits[0] : null;
+      }, 8);
+
+      if (tracks && tracks.length > 0) {
+        serverTrendingCache[cacheKey] = { ts: Date.now(), tracks };
+        boundMap(serverTrendingCache, 35);
+      }
+      return tracks || [];
+    })().finally(() => {
+      if (trendingInflight.get(cacheKey) === inflight) {
+        trendingInflight.delete(cacheKey);
+      }
+    });
+    trendingInflight.set(cacheKey, inflight);
   }
 
-  const BAD_PATTERN = /шаман|shaman|газманов|любе|гимн|святая|патриот|матушка/i;
-  const seenKeys = new Set();
-  const artistCounts = new Map();
-  const filtered = [];
-
-  for (const track of rawPool) {
-    if (!track || !track.title || track.title === 'Untitled' || track.title === 'untitled') continue;
-    if (BAD_PATTERN.test(track.title) || BAD_PATTERN.test(track.artist)) continue;
-
-    const normArtist = String(track.artist || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-    const normTitle = String(track.title || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-    const key = `${normArtist}::${normTitle}`;
-
-    if (seenKeys.has(key)) continue;
-
-    const count = artistCounts.get(normArtist) || 0;
-    if (count >= 2) continue;
-
-    seenKeys.add(key);
-    artistCounts.set(normArtist, count + 1);
-    filtered.push(track);
-  }
-
-                                             
-  for (let i = filtered.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
-  }
-
-  let tracks = filtered.slice(0, 35);
-
-  if (!tracks || tracks.length === 0) {
-    try {
-      const fallbackArtist = isCis ? 'Платина' : 'Playboi Carti';
-      const ytmSongs = await ytmusicSearch(fallbackArtist, 16);
-      const entries = Array.isArray(ytmSongs) ? ytmSongs : [];
-      tracks = entries.map(item => ({
-        id: item.id || '',
-        title: item.title || 'Untitled',
-        artist: item.artist || 'Unknown artist',
-        thumbnail: item.thumbnail || '',
-        cover: item.thumbnail || '',
-        duration: Number(item.duration) || 0,
-        platform: 'ytmusic',
-        url: item.url || (item.id ? `https://www.youtube.com/watch?v=${item.id}` : '')
-      })).filter(t => t.title && (t.id || t.artist));
-    } catch (_) { tracks = []; }
-  }
-
-  tracks.forEach((track, idx) => {
-    const listeners = getDeterministicListeners(track, idx, tracks.length);
-    track.listeners = listeners;
-    track.listenersText = formatListeners(listeners);
-    if (!track.cover && track.thumbnail) track.cover = track.thumbnail;
-    if (!track.thumbnail && track.cover) track.thumbnail = track.cover;
-    if (!track.platform) track.platform = 'ytmusic';
-  });
-
-  hydrateSavedIdsOnTracks(tracks);
-  enqueueShadowIdHydration(tracks, async (t) => {
-    const q = `${t.artist || ''} - ${t.title || ''}`.trim();
-    const hits = await ytmusicSearch(q, { limit: 1, timeoutMs: 2500, maxRetries: 0, fallback: false }).catch(() => []);
-    return hits && hits[0] ? hits[0] : null;
-  }, 8);
-
-  if (tracks && tracks.length > 0) {
-    serverTrendingCache[cacheKey] = { ts: Date.now(), tracks };
-    boundMap(serverTrendingCache, 35);
-  }
+  const tracks = await inflight;
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ success: true, tracks: tracks || [] }));
   return true;

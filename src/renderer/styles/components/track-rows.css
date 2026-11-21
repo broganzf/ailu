@@ -233,6 +233,6 @@ body.perf .track-row-col-album {
   min-height: 32px;
 }
 
-.main-content:has(#view-artist.active) {
+.main-content[data-active-view="artist"] {
   padding-left: 0 !important;
 }

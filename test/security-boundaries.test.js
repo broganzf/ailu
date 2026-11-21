@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const { startServer, stopServer, getServerToken } = require('../src/server/server');
 const { isPrivateHost, isPrivateIp, normalizeNumericHost, parseRequestUrl } = require('../src/server/utils/network');
 const { sanitizeFilename } = require('../src/server/controllers/download.controller');
-const { decryptAccount } = require('../src/main/account-crypto');
+const { decryptAccount } = require('../src/main/services/account-crypto');
 const { THUMBNAILS_DIR } = require('../src/shared/platform');
 
 function httpRequest(port, method, reqPath, headers = {}, body = '') {
@@ -137,7 +137,7 @@ test('security: newly protected routes reject unauthenticated requests and Origi
 });
 
 test('security: renderer fetch wrapper scopes X-Ailu-Token strictly to local server /api/ requests', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../src/renderer/app.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../src/renderer/core/boot.js'), 'utf8');
   const patchStart = source.indexOf("    if (typeof window === 'undefined' || window.__ailuFetchPatched)");
   const wrapperStart = source.lastIndexOf('(() => {', patchStart);
   const wrapperEnd = source.indexOf('})();', patchStart) + 5;
@@ -170,4 +170,30 @@ test('security: renderer fetch wrapper scopes X-Ailu-Token strictly to local ser
 test('security: account-crypto rejects oversized buffers upfront', () => {
   const fakeHuge = { length: 65 * 1024 * 1024 };
   assert.throws(() => decryptAccount(fakeHuge), /Invalid|too large|buffer/i);
+});
+
+test('security: main window enables webSecurity and server never responds with wildcard CORS', async () => {
+  const mainSrc = fs.readFileSync(path.join(__dirname, '../src/main/main.js'), 'utf8');
+  assert.equal(/webSecurity\s*:\s*false/.test(mainSrc), false, 'main.js must not disable webSecurity');
+  assert.equal(/webSecurity\s*:\s*true/.test(mainSrc), true, 'main.js must explicitly enable webSecurity');
+
+  const port = await startServer(0);
+  try {
+    const evilOrigin = await httpRequest(port, 'GET', '/api/tools/status', { origin: 'https://evil.example' });
+    assert.equal(evilOrigin.statusCode, 403);
+
+    const localOrigin = await httpRequest(port, 'GET', '/api/tools/status', { origin: 'http://127.0.0.1:1234' });
+    assert.notEqual(localOrigin.headers['access-control-allow-origin'], '*');
+    assert.equal(localOrigin.headers['access-control-allow-origin'], 'http://127.0.0.1:1234');
+  } finally {
+    await stopServer();
+  }
+});
+
+test('security: plugin loader shadows electronAPI and requires trust confirmation', () => {
+  const pluginsSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/features/settings/plugins-host.js'), 'utf8');
+  const settingsInitSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/features/settings/proxy-and-themes.js'), 'utf8');
+  assert.ok(pluginsSrc.includes('createPluginWindowProxy'), 'Plugin loader must proxy window to hide electronAPI');
+  assert.ok(pluginsSrc.includes("prop === 'electronAPI'"), 'Plugin window proxy must block electronAPI access');
+  assert.ok(pluginsSrc.includes('TRUSTED_PLUGINS_KEY') && settingsInitSrc.includes('ailu_trusted_plugins'), 'Plugin toggle must require one-time trust confirmation');
 });

@@ -29,7 +29,7 @@ function initLocalMediaController(deps) {
 }
 async function handleLocalTrack(req, res, trackId) {
   const cleanId = cleanTrackId(trackId);
-  let filePath = await findCachedFile(cleanId);
+  let filePath = await findCachedFile(cleanId, { touch: true });
   if (!filePath) {
     for (const [cid, meta] of Object.entries(getTrackMetadataIndex())) {
       if (cid === cleanId || (meta && meta.title && cleanTrackId(meta.title) === cleanId)) {

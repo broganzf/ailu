@@ -162,17 +162,13 @@ main section[id^="view-"]:not(.active),
 
 body.perf [class*="mesh"], body.perf #mesh-gradient, body.perf .bg-mesh-layer, body.perf .search-artist-card { animation: none !important; }
 
-#view-discover:has(#search-results-container:not(.hidden)) .home-ambient,
-#view-discover:has(.search-results-container:not(.hidden)) .home-ambient,
-#view-discover:has(#discover-empty.hidden) .home-ambient,
-#view-discover:has(.discover-content.hidden) .home-ambient,
-#view-discover:has(#home-hero[style*="display: none"]) .home-ambient,
+#view-discover.is-search-active .home-ambient,
 #view-discover:not(.active) .home-ambient,
 .home-ambient.ambient-hidden {
   display: none !important;
 }
 
-#view-discover:has(#search-results-container:not(.hidden)) {
+#view-discover.is-search-active {
   height: auto !important;
   overflow: visible !important;
 }

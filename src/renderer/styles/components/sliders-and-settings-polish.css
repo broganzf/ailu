@@ -1,0 +1,849 @@
+/* UI Pack Component Enhancements */
+
+      /* Settings tabs: remove ripple and scale-down animation, reduce border-radius to 12px */
+      .settings-nav-btn,
+      .settings-account-nav-btn,
+      .settings-nav-btn:active,
+      .settings-nav-btn.pressed {
+        border-radius: 12px !important;
+        transform: none !important;
+        animation: none !important;
+      }
+      .settings-nav-btn .ripple-host {
+        display: none !important;
+      }
+
+      /* Minimalist Apple-style sliders in Settings, Banner, TVK & Dialogs */
+      #view-settings .sl:not(.hue-seg),
+      .settings-pane .sl:not(.hue-seg),
+      .tvk-panel .sl:not(.hue-seg),
+      #track-art-modal .sl,
+      .dialog-card .sl,
+      .sl:not(.hue-seg):not(.audio-menu-card .sl):not(.ruler-slider-card .sl) {
+        height: 24px !important;
+        display: flex !important;
+        align-items: center !important;
+        position: relative !important;
+      }
+      #view-settings .sl:not(.hue-seg) .sl-active,
+      .settings-pane .sl:not(.hue-seg) .sl-active,
+      .tvk-panel .sl:not(.hue-seg) .sl-active,
+      #track-art-modal .sl .sl-active,
+      .dialog-card .sl .sl-active,
+      .sl:not(.hue-seg):not(.audio-menu-card .sl):not(.ruler-slider-card .sl) .sl-active {
+        top: 10px !important;
+        height: 4px !important;
+        border-radius: 999px !important;
+        background: rgba(255, 255, 255, 0.92) !important;
+        z-index: 1 !important;
+        left: 0 !important;
+        width: max(0px, calc(100% * var(--v, 0.5))) !important;
+        pointer-events: none !important;
+      }
+      #view-settings .sl:not(.hue-seg) .sl-inactive,
+      .settings-pane .sl:not(.hue-seg) .sl-inactive,
+      .tvk-panel .sl:not(.hue-seg) .sl-inactive,
+      #track-art-modal .sl .sl-inactive,
+      .dialog-card .sl .sl-inactive,
+      .sl:not(.hue-seg):not(.audio-menu-card .sl):not(.ruler-slider-card .sl) .sl-inactive {
+        top: 10px !important;
+        height: 4px !important;
+        border-radius: 999px !important;
+        background: rgba(255, 255, 255, 0.16) !important;
+        z-index: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100% !important;
+        pointer-events: none !important;
+      }
+      body.light :is(#view-settings, .settings-pane, #track-art-modal, .dialog-card) .sl:not(.hue-seg) .sl-active,
+      body.theme-light :is(#view-settings, .settings-pane, #track-art-modal, .dialog-card) .sl:not(.hue-seg) .sl-active,
+      body[data-theme="light"] :is(#view-settings, .settings-pane, #track-art-modal, .dialog-card) .sl:not(.hue-seg) .sl-active {
+        background: var(--md-sys-color-primary, #1e1e1e) !important;
+      }
+      body.light :is(#view-settings, .settings-pane, #track-art-modal, .dialog-card) .sl:not(.hue-seg) .sl-inactive,
+      body.theme-light :is(#view-settings, .settings-pane, #track-art-modal, .dialog-card) .sl:not(.hue-seg) .sl-inactive,
+      body[data-theme="light"] :is(#view-settings, .settings-pane, #track-art-modal, .dialog-card) .sl:not(.hue-seg) .sl-inactive {
+        background: rgba(0, 0, 0, 0.12) !important;
+      }
+      #view-settings .sl:not(.hue-seg) input[type="range"],
+      .settings-pane .sl:not(.hue-seg) input[type="range"],
+      .tvk-panel .sl:not(.hue-seg) input[type="range"],
+      #track-art-modal .sl input[type="range"],
+      .dialog-card .sl input[type="range"],
+      .sl:not(.hue-seg):not(.audio-menu-card .sl):not(.ruler-slider-card .sl) input[type="range"] {
+        height: 24px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-appearance: none !important;
+        appearance: none !important;
+        background: transparent !important;
+        border: none !important;
+        outline: none !important;
+        cursor: pointer !important;
+      }
+      #view-settings .sl:not(.hue-seg) input[type="range"]::-webkit-slider-runnable-track,
+      .settings-pane .sl:not(.hue-seg) input[type="range"]::-webkit-slider-runnable-track,
+      .tvk-panel .sl:not(.hue-seg) input[type="range"]::-webkit-slider-runnable-track,
+      #track-art-modal .sl input[type="range"]::-webkit-slider-runnable-track,
+      .dialog-card .sl input[type="range"]::-webkit-slider-runnable-track,
+      .sl:not(.hue-seg):not(.audio-menu-card .sl):not(.ruler-slider-card .sl) input[type="range"]::-webkit-slider-runnable-track {
+        height: 24px !important;
+        background: transparent !important;
+      }
+      #view-settings .sl:not(.hue-seg) input[type="range"]::-webkit-slider-thumb,
+      .settings-pane .sl:not(.hue-seg) input[type="range"]::-webkit-slider-thumb,
+      .tvk-panel .sl:not(.hue-seg) input[type="range"]::-webkit-slider-thumb,
+      #track-art-modal .sl input[type="range"]::-webkit-slider-thumb,
+      .dialog-card .sl input[type="range"]::-webkit-slider-thumb,
+      .sl:not(.hue-seg):not(.audio-menu-card .sl):not(.ruler-slider-card .sl) input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none !important;
+        appearance: none !important;
+        width: 0px !important;
+        height: 0px !important;
+        opacity: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        background: transparent !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      #view-settings .sl:not(.hue-seg) input[type="range"]:active::-webkit-slider-thumb,
+      .settings-pane .sl:not(.hue-seg) input[type="range"]:active::-webkit-slider-thumb,
+      .tvk-panel .sl:not(.hue-seg) input[type="range"]:active::-webkit-slider-thumb,
+      #track-art-modal .sl input[type="range"]:active::-webkit-slider-thumb,
+      .dialog-card .sl input[type="range"]:active::-webkit-slider-thumb,
+      .sl:not(.hue-seg):not(.audio-menu-card .sl):not(.ruler-slider-card .sl) input[type="range"]:active::-webkit-slider-thumb {
+        width: 0px !important;
+        height: 0px !important;
+        opacity: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+      }
+      .tvk-progress-row .sl,
+      .tvk-progress-row #tvk-seek-slider {
+        display: none !important;
+      }
+
+      /* Behind bar button text nowrap */
+      #bar-viz-pos-group {
+        display: inline-flex !important;
+        flex-shrink: 0 !important;
+        white-space: nowrap !important;
+        min-width: max-content !important;
+      }
+      #bar-viz-pos-group .theme-mode-btn,
+      .theme-mode-btn[data-bar-viz-pos] {
+        white-space: nowrap !important;
+        min-width: max-content !important;
+        padding: 0 14px !important;
+        height: 28px !important;
+        flex-shrink: 0 !important;
+      }
+
+      /* CSS Editor modal overlay and sizing */
+      #css-editor,
+      .css-editor {
+        position: fixed !important;
+        inset: 0 !important;
+        top: 38px !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        z-index: 99999 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        background: var(--md-sys-color-surface-container-lowest-solid, #141218) !important;
+      }
+      #css-editor.hidden,
+      .css-editor.hidden {
+        display: none !important;
+      }
+      #css-editor-host,
+      .css-editor-host {
+        flex: 1 1 auto !important;
+        height: calc(100% - 56px) !important;
+        min-height: 0 !important;
+        width: 100% !important;
+        display: block !important;
+        position: relative !important;
+      }
+
+      /* Playlist import notification and unavail tooltip */
+      .track-row-title.has-unavail {
+        -webkit-mask-image: none !important;
+        mask-image: none !important;
+        overflow: visible !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        max-width: 100% !important;
+      }
+      .track-row-title .track-unavail-wrap {
+        flex-shrink: 0 !important;
+        position: relative !important;
+        z-index: 25 !important;
+        pointer-events: auto !important;
+      }
+      .track-row-title .track-unavail-tip {
+        z-index: 9999 !important;
+        pointer-events: none !important;
+      }
+      .track-unavail-wrap:hover {
+        overflow: visible !important;
+        z-index: 40 !important;
+      }
+
+      /* Spotify-style search layout */
+      .search-spotify-top-section {
+        display: grid;
+        grid-template-columns: minmax(280px, 380px) 1fr;
+        gap: 24px;
+        margin-top: 16px;
+        margin-bottom: 28px;
+      }
+      @media (max-width: 820px) {
+        .search-spotify-top-section {
+          grid-template-columns: 1fr;
+        }
+      }
+      .search-top-result-col,
+      .search-top-songs-col {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .search-spotify-top-section .section-sub-header,
+      .search-top-result-col .section-sub-header,
+      .search-top-songs-col .section-sub-header,
+      #search-artist-card-container .section-sub-header,
+      #search-results-container .section-sub-header {
+        margin-bottom: 14px !important;
+      }
+      .search-spotify-top-section .section-sub-header h3,
+      .search-top-result-col .section-sub-header h3,
+      .search-top-songs-col .section-sub-header h3,
+      #search-artist-card-container .section-sub-header h3,
+      #search-results-container .section-sub-header h3 {
+        font-size: calc(22px * var(--font-scale, 1)) !important;
+        font-weight: 700 !important;
+        color: var(--md-sys-color-on-surface) !important;
+        margin: 0 !important;
+        line-height: 1.25 !important;
+      }
+      .search-top-result-card {
+        background: var(--md-sys-color-surface-container) !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 16px;
+        padding: 20px;
+        position: relative;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        transition: background-color 0.2s ease;
+      }
+      .search-top-result-card:hover {
+        background: var(--md-sys-color-surface-container-high) !important;
+      }
+      .search-top-result-cover {
+        width: 104px;
+        height: 104px;
+        aspect-ratio: 1 / 1;
+        object-fit: cover;
+        border-radius: 8px;
+        border: none !important;
+        box-shadow: none !important;
+        margin-bottom: 16px;
+      }
+      .search-top-result-card.is-artist .search-top-result-cover {
+        border-radius: 50%;
+      }
+      .search-top-result-title {
+        font-size: 26px;
+        font-weight: 700;
+        color: var(--md-sys-color-on-surface, #ffffff);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-bottom: 6px;
+        line-height: 1.2;
+      }
+      .search-top-result-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--md-sys-color-on-surface-variant);
+      }
+      .search-top-result-play-btn {
+        position: absolute;
+        bottom: 20px;
+        right: 20px;
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        background: #ffffff !important;
+        color: #000000 !important;
+        border: none !important;
+        box-shadow: none !important;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        transform: translateY(8px);
+        transition: opacity 0.2s ease, transform 0.2s ease, filter 0.15s ease;
+        cursor: pointer;
+      }
+      .search-top-result-play-btn svg {
+        fill: #000000 !important;
+        color: #000000 !important;
+        margin-left: 2px;
+      }
+      .search-top-result-play-btn svg path {
+        fill: #000000 !important;
+      }
+      .search-top-result-card:hover .search-top-result-play-btn {
+        opacity: 1;
+        transform: translateY(0);
+      }
+      .search-top-result-play-btn:hover {
+        transform: scale(1.06) !important;
+        background: #ffffff !important;
+        filter: brightness(0.92) !important;
+        box-shadow: none !important;
+        color: #000000 !important;
+      }
+      .search-top-result-play-btn:active {
+        transform: scale(0.96) !important;
+      }
+      .search-top-songs-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      /* Artist tracks table: default (numbers visible) */
+      body:not(.hide-track-numbers):not(.hide-sp-table-cols) #artist-tracks-list .track-row,
+      body:not(.hide-track-numbers):not(.hide-sp-table-cols) .artist-tracks-table-head {
+        display: grid !important;
+        grid-template-columns: 28px 44px minmax(180px, 1.8fr) minmax(110px, 1fr) minmax(70px, 0.55fr) minmax(90px, 0.6fr) 112px 52px !important;
+        align-items: center !important;
+        column-gap: 14px !important;
+      }
+      .track-row > * {
+        grid-row: 1 !important;
+        align-self: center !important;
+      }
+      body:not(.hide-track-numbers):not(.hide-sp-table-cols) .artist-tracks-table-head .sp-th-num {
+        grid-column: 1 !important;
+        text-align: center !important;
+      }
+      body:not(.hide-track-numbers):not(.hide-sp-table-cols) .artist-tracks-table-head .sp-th-title {
+        grid-column: 3 !important;
+      }
+      body:not(.hide-track-numbers):not(.hide-sp-table-cols) #artist-tracks-list .track-row .track-row-actions {
+        grid-column: 7 !important;
+        order: 7 !important;
+        justify-self: end !important;
+      }
+      body:not(.hide-track-numbers):not(.hide-sp-table-cols) #artist-tracks-list .track-row .track-row-duration,
+      body:not(.hide-track-numbers):not(.hide-sp-table-cols) .artist-tracks-table-head .sp-th-dur {
+        grid-column: 8 !important;
+        order: 8 !important;
+        justify-self: end !important;
+        text-align: right !important;
+        padding-right: 6px !important;
+      }
+
+      /* Artist tracks table: when track numbers are hidden */
+      body.hide-track-numbers:not(.track-selection-mode):not(.hide-sp-table-cols) #artist-tracks-list .track-row,
+      body.hide-track-numbers:not(.track-selection-mode):not(.hide-sp-table-cols) .artist-tracks-table-head {
+        display: grid !important;
+        grid-template-columns: 44px minmax(180px, 1.8fr) minmax(110px, 1fr) minmax(70px, 0.55fr) minmax(90px, 0.6fr) 112px 52px !important;
+        align-items: center !important;
+        column-gap: 14px !important;
+      }
+      body.hide-track-numbers:not(.track-selection-mode) .artist-tracks-table-head .sp-th-num {
+        display: none !important;
+      }
+      body.hide-track-numbers:not(.track-selection-mode) .artist-tracks-table-head .sp-th-title {
+        grid-column: 2 !important;
+      }
+      body.hide-track-numbers:not(.track-selection-mode):not(.hide-sp-table-cols) #artist-tracks-list .track-row .track-row-actions {
+        grid-column: 6 !important;
+        order: 6 !important;
+        justify-self: end !important;
+      }
+      body.hide-track-numbers:not(.track-selection-mode):not(.hide-sp-table-cols) #artist-tracks-list .track-row .track-row-duration,
+      body.hide-track-numbers:not(.track-selection-mode):not(.hide-sp-table-cols) .artist-tracks-table-head .sp-th-dur {
+        grid-column: 7 !important;
+        order: 7 !important;
+        justify-self: end !important;
+        text-align: right !important;
+        padding-right: 6px !important;
+      }
+
+      /* Horizontal Drag-to-scroll */
+      .sp-row, .search-albums-row, .search-playlists-row, .fav-artists-row, #saved-albums-grid, #artist-albums-grid {
+        scroll-behavior: auto !important;
+        user-select: none !important;
+      }
+      .sp-row *, .search-albums-row *, .search-playlists-row *, .fav-artists-row * {
+        -webkit-user-drag: none !important;
+      }
+
+      /* Material Symbols: ensure real filled & rounded glyphs render properly */
+      .material-symbols-rounded,
+      .material-symbols-outlined,
+      .material-symbols-sharp,
+      .ms-injected-icon {
+        font-variation-settings: 'FILL' var(--ms-icon-fill, 0), 'wght' var(--ms-icon-wght, 400), 'GRAD' 0, 'opsz' 24 !important;
+      }
+      body[data-icon-fill="1"] .material-symbols-rounded,
+      body[data-icon-fill="1"] .material-symbols-outlined,
+      body[data-icon-fill="1"] .material-symbols-sharp,
+      body[data-icon-fill="1"] .ms-injected-icon,
+      body[data-icon-pack="material-filled"] .material-symbols-rounded,
+      body[data-icon-pack="material-filled"] .material-symbols-outlined,
+      body[data-icon-pack="material-filled"] .material-symbols-sharp,
+      body[data-icon-pack="material-filled"] .ms-injected-icon,
+      .material-symbols-rounded.filled,
+      .material-symbols-outlined.filled,
+      .material-symbols-sharp.filled,
+      .ms-injected-icon.filled {
+        font-variation-settings: 'FILL' 1, 'wght' var(--ms-icon-wght, 400), 'GRAD' 0, 'opsz' 24 !important;
+      }
+      body[data-icon-pack="material-rounded"] .material-symbols-outlined {
+        font-family: 'Material Symbols Rounded' !important;
+      }
+      body[data-icon-pack="material-sharp"] .material-symbols-outlined {
+        font-family: 'Material Symbols Sharp' !important;
+      }
+      /* Icon fill applies to Material Symbols variable font FILL axis without programmatic SVG coloring */
+      #sidebar .nav-indicator > .material-symbols-outlined,
+      #sidebar .nav-indicator > .material-symbols-rounded,
+      #sidebar .nav-indicator > .material-symbols-sharp {
+        display: inline-flex !important;
+        font-size: 22px !important;
+        width: 24px !important;
+        height: 24px !important;
+        align-items: center !important;
+        justify-content: center !important;
+        line-height: 1 !important;
+        user-select: none !important;
+      }
+      body[data-icon-pack^="material"] #sidebar .nav-indicator > svg {
+        display: none !important;
+      }
+      body:not([data-icon-pack^="material"]) .ms-injected-icon {
+        display: none !important;
+      }
+
+      /* Audio Editor: clean thin sliders for ALL sliders inside audio-menu-card (Tempo, Enhance, Effects, EQ) */
+      .audio-menu-card .sl,
+      .audio-menu-card .ruler-slider-card .sl,
+      .audio-menu-card .setting-item .sl,
+      .audio-menu-card .hq-slider-group .sl,
+      .audio-menu-card .eq-row .sl,
+      .audio-settings-body .sl,
+      .audio-panel .sl {
+        position: relative !important;
+        width: 100% !important;
+        height: 28px !important;
+        display: flex !important;
+        align-items: center !important;
+        margin: 6px 0 !important;
+        background: transparent !important;
+        box-sizing: border-box !important;
+      }
+      .audio-menu-card .sl .sl-active,
+      .audio-menu-card .sl .sl-inactive,
+      .audio-menu-card .ruler-slider-card .sl .sl-active,
+      .audio-menu-card .ruler-slider-card .sl .sl-inactive,
+      .audio-menu-card .ruler-slider-card .sl-active,
+      .audio-menu-card .ruler-slider-card .sl-inactive,
+      .audio-menu-card .setting-item .sl-active,
+      .audio-menu-card .setting-item .sl-inactive,
+      .audio-menu-card .hq-slider-group .sl-active,
+      .audio-menu-card .hq-slider-group .sl-inactive,
+      .audio-menu-card .eq-row .sl-active,
+      .audio-menu-card .eq-row .sl-inactive,
+      .audio-settings-body .sl-active,
+      .audio-settings-body .sl-inactive,
+      .audio-panel .sl-active,
+      .audio-panel .sl-inactive {
+        display: block !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        position: absolute !important;
+        left: 0 !important;
+        top: 50% !important;
+        transform: translateY(-50%) !important;
+        height: 6px !important;
+        border-radius: 999px !important;
+        transition: height 160ms cubic-bezier(0.2, 0, 0, 1), background-color 160ms ease !important;
+        pointer-events: none !important;
+      }
+      .audio-menu-card .sl .sl-inactive,
+      .audio-menu-card .ruler-slider-card .sl .sl-inactive,
+      .audio-menu-card .ruler-slider-card .sl-inactive,
+      .audio-menu-card .setting-item .sl-inactive,
+      .audio-menu-card .hq-slider-group .sl-inactive,
+      .audio-menu-card .eq-row .sl-inactive,
+      .audio-settings-body .sl-inactive,
+      .audio-panel .sl-inactive {
+        right: 0 !important;
+        width: 100% !important;
+        background: rgba(255, 255, 255, 0.2) !important;
+        z-index: 0 !important;
+      }
+      .audio-menu-card .sl .sl-active,
+      .audio-menu-card .ruler-slider-card .sl .sl-active,
+      .audio-menu-card .ruler-slider-card .sl-active,
+      .audio-menu-card .setting-item .sl-active,
+      .audio-menu-card .hq-slider-group .sl-active,
+      .audio-menu-card .eq-row .sl-active,
+      .audio-settings-body .sl-active,
+      .audio-panel .sl-active {
+        width: max(0px, calc(100% * var(--v, 0.5))) !important;
+        background: var(--md-sys-color-primary, #a855f7) !important;
+        z-index: 1 !important;
+      }
+      .audio-menu-card .sl:hover .sl-active,
+      .audio-menu-card .sl:hover .sl-inactive,
+      .audio-menu-card .sl:active .sl-active,
+      .audio-menu-card .sl:active .sl-inactive,
+      .audio-menu-card .sl input[type="range"]:active ~ .sl-active,
+      .audio-menu-card .sl input[type="range"]:active ~ .sl-inactive,
+      .audio-menu-card .ruler-slider-card .sl:hover .sl-active,
+      .audio-menu-card .ruler-slider-card .sl:hover .sl-inactive,
+      .audio-menu-card .ruler-slider-card .sl:active .sl-active,
+      .audio-menu-card .ruler-slider-card .sl:active .sl-inactive {
+        height: 10px !important;
+      }
+      .audio-menu-card .sl input[type="range"]::-webkit-slider-thumb,
+      .audio-settings-body .sl input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none !important;
+        appearance: none !important;
+        width: 0px !important;
+        height: 0px !important;
+        opacity: 0 !important;
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+      }
+      .audio-menu-card .sl input[type="range"],
+      .audio-settings-body .sl input[type="range"] {
+        position: absolute !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        opacity: 0 !important;
+        cursor: pointer !important;
+        z-index: 3 !important;
+        margin: 0 !important;
+      }
+      .audio-menu-card .sl-pointer,
+      .audio-menu-card .sl-ruler,
+      .ruler-slider-card .sl-pointer,
+      .ruler-slider-card .sl-ruler {
+        display: none !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+      .ruler-slider-card .sl-pointer,
+      .ruler-slider-card .sl-ruler {
+        display: none !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
+      /* Playbar controls hardcoded SVGs */
+      #btn-shuffle svg,
+      #btn-repeat svg,
+      #btn-tvk-shuffle svg,
+      #btn-tvk-repeat svg {
+        fill: none !important;
+        stroke: currentColor !important;
+        stroke-width: 2.2px !important;
+        stroke-linecap: round !important;
+        stroke-linejoin: round !important;
+        width: 20px !important;
+        height: 20px !important;
+      }
+      #btn-shuffle svg path,
+      #btn-shuffle svg polyline,
+      #btn-shuffle svg line,
+      #btn-repeat svg path,
+      #btn-repeat svg polyline,
+      #btn-repeat svg line,
+      #btn-tvk-shuffle svg path,
+      #btn-tvk-shuffle svg polyline,
+      #btn-tvk-shuffle svg line,
+      #btn-tvk-repeat svg path,
+      #btn-tvk-repeat svg polyline,
+      #btn-tvk-repeat svg line {
+        fill: none !important;
+        stroke: currentColor !important;
+      }
+
+      #btn-next svg,
+      #btn-prev svg,
+      #btn-tvk-next svg,
+      #btn-tvk-prev svg {
+        fill: currentColor !important;
+        stroke: none !important;
+        width: 22px !important;
+        height: 22px !important;
+      }
+      #btn-next svg path,
+      #btn-prev svg path,
+      #btn-tvk-next svg path,
+      #btn-tvk-prev svg path {
+        fill: currentColor !important;
+        stroke: none !important;
+      }
+
+      /* Fullscreen (tvk) mode */
+      #tv-karaoke {
+        --tvk-base: #000000 !important;
+        --tvk-fg: #ffffff !important;
+        --tvk-vignette-opacity: 1 !important;
+      }
+      #tv-karaoke .tvk-ambient-bg {
+        background: #000000 !important;
+      }
+      #tv-karaoke .tv-bg {
+        background: #000000 !important;
+      }
+
+      /* Smooth transitions for shuffle & repeat controls */
+      #btn-shuffle, #btn-repeat, #btn-tvk-shuffle, #btn-tvk-repeat {
+        position: relative !important;
+        transition: color 200ms ease, opacity 200ms ease !important;
+      }
+      #btn-shuffle::after, #btn-repeat::after, #btn-tvk-shuffle::after, #btn-tvk-repeat::after {
+        content: "" !important;
+        position: absolute !important;
+        bottom: 2px !important;
+        left: 50% !important;
+        transform: translateX(-50%) scale(0) !important;
+        width: 4px !important;
+        height: 4px !important;
+        border-radius: 50% !important;
+        background: var(--md-sys-color-primary, #ffffff) !important;
+        pointer-events: none !important;
+        opacity: 0 !important;
+        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), opacity 220ms ease !important;
+      }
+      #btn-shuffle.active::after, #btn-repeat.active::after, #btn-tvk-shuffle.active::after, #btn-tvk-repeat.active::after {
+        transform: translateX(-50%) scale(1) !important;
+        opacity: 1 !important;
+      }
+      #btn-shuffle svg, #btn-repeat svg, #btn-tvk-shuffle svg, #btn-tvk-repeat svg {
+        transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 200ms ease, color 200ms ease !important;
+      }
+      #btn-shuffle.active svg, #btn-repeat.active svg, #btn-tvk-shuffle.active svg, #btn-tvk-repeat.active svg {
+        transform: scale(1.08) !important;
+      }
+
+      /* Remove ripple effect on track controls & cards */
+      .playback-controls .ripple-host,
+      .tvk-controls .ripple-host,
+      .control-btn .ripple-host,
+      .track-row .ripple-host,
+      .mix-card .ripple-host,
+      .track-card .ripple-host,
+      .sp-card .ripple-host,
+      .sp-tile .ripple-host {
+        display: none !important;
+      }
+
+      /* Track titles: no gradient mask unless text actually overflows */
+      :is(.track-row-title, .track-title-text, .search-album-title, .playlist-item-name, .sp-card-title, .sp-card-sub, .sp-tile-title, .sp-tile-sub, .my-wave-focused-title, .my-wave-focused-artist, #right-panel-title, #right-panel-artist, #playbar-title, #playbar-artist) {
+        -webkit-mask-image: none !important;
+        mask-image: none !important;
+      }
+      :is(.track-row-title, .track-title-text, .search-album-title, .playlist-item-name, .sp-card-title, .sp-card-sub, .sp-tile-title, .sp-tile-sub, .my-wave-focused-title, .my-wave-focused-artist, #right-panel-title, #right-panel-artist, #playbar-title, #playbar-artist):is(.fade-end, .is-overflowing, .fade-overflow) {
+        -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%) !important;
+        mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%) !important;
+      }
+
+      /* Artist tracks table: fix track number visibility & thumbnail size */
+      #view-artist .track-row-num,
+      #artist-tracks-list .track-row-num {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 28px !important;
+        min-width: 28px !important;
+        font-size: calc(12px * var(--font-scale, 1)) !important;
+        color: var(--md-sys-color-outline) !important;
+      }
+      #view-artist .track-row-thumb,
+      #view-artist .track-row-thumb-wrap,
+      #artist-tracks-list .track-row-thumb,
+      #artist-tracks-list .track-row-thumb-wrap {
+        width: 44px !important;
+        height: 44px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
+        max-width: 44px !important;
+        max-height: 44px !important;
+        aspect-ratio: 1 / 1 !important;
+        object-fit: cover !important;
+        border-radius: 4px !important;
+      }
+      body.hide-track-numbers #view-artist .track-row-num,
+      body.hide-track-numbers #artist-tracks-list .track-row-num,
+      body.hide-track-numbers .artist-tracks-table-head .sp-th-num {
+        display: none !important;
+      }
+
+      /* Always slightly round top corners of main views */
+      .main-content,
+      #main-content,
+      .content-view,
+      main section[id^="view-"],
+      #view-artist,
+      .artist-hero,
+      #artist-hero,
+      #artist-hero-banner,
+      .artist-hero-img,
+      #view-playlist-detail,
+      .detail-hero,
+      #view-album,
+      #view-discover,
+      #sp-home,
+      .hero-fx {
+        border-top-left-radius: 12px !important;
+        border-top-right-radius: 12px !important;
+      }
+      .main-content {
+        overflow: hidden !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+      }
+      #view-playlist-detail,
+      #view-album {
+        margin-top: 0 !important;
+      }
+
+      /* Playbar volume slider: minimalist settings-style slider */
+      .volume-slider-wrapper {
+        display: flex !important;
+        align-items: center !important;
+        width: 90px !important;
+      }
+      .volume-slider-wrapper .sl {
+        height: 24px !important;
+        display: flex !important;
+        align-items: center !important;
+        position: relative !important;
+        width: 100% !important;
+      }
+      .volume-slider-wrapper .sl .sl-active {
+        top: 10px !important;
+        height: 4px !important;
+        border-radius: 999px !important;
+        background: rgba(255, 255, 255, 0.92) !important;
+        z-index: 1 !important;
+        left: 0 !important;
+        width: max(0px, calc(100% * var(--v, 0.85))) !important;
+        pointer-events: none !important;
+      }
+      body.light .volume-slider-wrapper .sl .sl-active,
+      body.theme-light .volume-slider-wrapper .sl .sl-active,
+      body[data-theme="light"] .volume-slider-wrapper .sl .sl-active {
+        background: var(--md-sys-color-primary, #1e1e1e) !important;
+      }
+      .volume-slider-wrapper .sl .sl-inactive {
+        top: 10px !important;
+        height: 4px !important;
+        border-radius: 999px !important;
+        background: rgba(255, 255, 255, 0.16) !important;
+        z-index: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100% !important;
+        pointer-events: none !important;
+      }
+      body.light .volume-slider-wrapper .sl .sl-inactive,
+      body.theme-light .volume-slider-wrapper .sl .sl-inactive,
+      body[data-theme="light"] .volume-slider-wrapper .sl .sl-inactive {
+        background: rgba(0, 0, 0, 0.12) !important;
+      }
+      .volume-slider-wrapper .sl input[type="range"],
+      .volume-slider-wrapper input#volume-slider {
+        height: 24px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-appearance: none !important;
+        appearance: none !important;
+        background: transparent !important;
+        border: none !important;
+        outline: none !important;
+        cursor: pointer !important;
+        position: absolute !important;
+        inset: 0 !important;
+        width: 100% !important;
+        z-index: 2 !important;
+      }
+      .volume-slider-wrapper .sl input[type="range"]::-webkit-slider-runnable-track,
+      .volume-slider-wrapper input#volume-slider::-webkit-slider-runnable-track {
+        height: 24px !important;
+        background: transparent !important;
+      }
+      .volume-slider-wrapper .sl input[type="range"]::-webkit-slider-thumb,
+      .volume-slider-wrapper input#volume-slider::-webkit-slider-thumb {
+        -webkit-appearance: none !important;
+        appearance: none !important;
+        width: 0px !important;
+        height: 0px !important;
+        opacity: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        background: transparent !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .volume-slider-wrapper .sl input[type="range"]::-moz-range-track,
+      .volume-slider-wrapper input#volume-slider::-moz-range-track {
+        height: 24px !important;
+        background: transparent !important;
+      }
+      .volume-slider-wrapper .sl input[type="range"]::-moz-range-thumb,
+      .volume-slider-wrapper input#volume-slider::-moz-range-thumb {
+        width: 0px !important;
+        height: 0px !important;
+        opacity: 0 !important;
+        border: none !important;
+      }
+
+      /* Your Library redesign: compact icon tabs between search and sort */
+      #sidebar-lib-chips {
+        display: none !important;
+      }
+      .sb-lib-tabs-icons {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 4px !important;
+        flex: 1 1 auto !important;
+      }
+      .sb-lib-icon-tab {
+        width: 28px !important;
+        height: 28px !important;
+        border-radius: 50% !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        background: transparent !important;
+        border: none !important;
+        color: var(--md-sys-color-on-surface-variant, rgba(255, 255, 255, 0.6)) !important;
+        cursor: pointer !important;
+        padding: 0 !important;
+        transition: all 150ms ease !important;
+      }

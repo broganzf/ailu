@@ -94,7 +94,7 @@ test('Spotify login reports callback errors and protects account routes', async 
 });
 
 test('renderer fetch sends the server token to Spotify account routes', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../src/renderer/app.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../src/renderer/core/boot.js'), 'utf8');
   const renderer = { electronAPI: { serverToken: getServerToken() }, fetch: fetch.bind(globalThis) };
   const patchStart = source.indexOf("    if (typeof window === 'undefined' || window.__ailuFetchPatched)");
   const wrapperStart = source.lastIndexOf('(() => {', patchStart);
@@ -191,7 +191,7 @@ test('Spotify library reports skipped playlists and rejects malformed pages', as
 });
 
 test('renderer requires consent before importing a partial Spotify library', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../src/renderer/app.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../src/renderer/core/boot.js'), 'utf8');
   const start = source.indexOf('  async function handleSpotifyLoginImport()');
   const end = source.indexOf('  async function handleSpotifyImportAction()', start);
   assert.ok(start > 0 && end > start);

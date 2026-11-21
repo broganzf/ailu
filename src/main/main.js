@@ -1,4 +1,11 @@
 const { app, BrowserWindow, dialog, ipcMain, screen, shell, Tray, Menu, nativeImage, globalShortcut, powerMonitor, session } = require('electron');
+const PERF_ENABLED = process.env.AILU_PERF === '1';
+const PERF_T0 = PERF_ENABLED ? Number(process.hrtime.bigint()) / 1e6 : 0;
+const PERF_MARKS = PERF_ENABLED ? { processStart: 0 } : null;
+function perfMark(name) {
+  if (!PERF_ENABLED) return;
+  PERF_MARKS[name] = Number((Number(process.hrtime.bigint()) / 1e6 - PERF_T0).toFixed(2));
+}
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -6,9 +13,14 @@ const url = require('url');
 const { pathToFileURL } = url;
 const { spawn } = require('child_process');
 const zlib = require('zlib');
-const { encryptAccount, decryptAccount } = require('./account-crypto');
-const APP_ID = 'io.github.rootscripts.ailu';
+const crypto = require('crypto');
+const APP_ID = 'io.github.broganzf.ailu';
 const IS_MAC = process.platform === 'darwin';
+
+function resolveRendererIndexPath() {
+  const bundled = path.join(__dirname, '../renderer/index.bundle.html');
+  return fs.existsSync(bundled) ? bundled : path.join(__dirname, '../renderer/index.html');
+}
 
 const TRUSTED_EXTERNAL_HOSTS = new Set([
   'accounts.spotify.com',
@@ -45,8 +57,6 @@ const VALID_PROXY_RE = /^(https?|socks4|socks5):\/\/[a-zA-Z0-9.-]+:\d{1,5}$/i;
 app.setName('Ailu');
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 const { DATA_DIR, resolveBinary, tutorialDone, markTutorialDone, readStartupConfig, writeStartupConfig } = require('../shared/platform');
-const { getLauncherInfo, installLauncher } = require('./launcher');
-const { getSystemAudioOutputInfo } = require('../shared/audio-output');
 const { log, tail, LOG_DIR } = require('../shared/logger');
 const logger = { log, tail, LOG_DIR, error: (msg, err) => log('ERROR', `${msg}: ${err && err.message ? err.message : err}`) };
 
@@ -89,7 +99,7 @@ if (process.platform === 'linux') {
 
 if (process.platform === 'win32') {
   enabledFeatures.push('HardwareMediaKeyHandling', 'MediaSessionService');
-  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,MediaRouter,OptimizationGuideModelDownloading,Translate');
+  app.commandLine.appendSwitch('disable-features', 'MediaRouter,OptimizationGuideModelDownloading,Translate');
 }
 
 if (enabledFeatures.length > 0) {
@@ -110,10 +120,20 @@ app.commandLine.appendSwitch('disable-background-networking');
 app.commandLine.appendSwitch('disable-domain-reliability');
 app.commandLine.appendSwitch('disable-sync');
 app.commandLine.appendSwitch('disable-speech-api');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=2048');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 
-function performAppMemoryTrim() {}
+let memoryTrimRunner = null;
+function performAppMemoryTrim(reason = 'periodic') {
+  try {
+    if (typeof memoryTrimRunner === 'function') {
+      memoryTrimRunner(reason);
+    }
+    if (typeof global.gc === 'function') {
+      global.gc();
+    }
+  } catch (_) {}
+}
 
 setInterval(performAppMemoryTrim, 180000).unref();
 app.on('ready', () => {
@@ -150,10 +170,57 @@ if (process.argv.includes('lyrics') || process.argv.includes('--lyrics')) {
 }
 
 function runGUI() {
-  const { startServer, stopServer, PORT, getServerToken } = require('../server/server');
-  const discordRPC = require('./discord');
+  const DEFAULT_SERVER_PORT = 38472;
+  const SERVER_TOKEN = crypto.randomBytes(24).toString('hex');
+  process.env.AILU_SERVER_TOKEN = SERVER_TOKEN;
+
+  let serverModule = null;
+  let serverReadyPromise = null;
+  function getServerModule() {
+    if (!serverModule) serverModule = require('../server/server');
+    return serverModule;
+  }
+  function ensureServerStarted() {
+    if (!serverReadyPromise) {
+      serverReadyPromise = Promise.resolve().then(() => {
+        perfMark('serverRequireStart');
+        const srv = getServerModule();
+        perfMark('serverRequireEnd');
+        return srv.startServer(DEFAULT_SERVER_PORT, SERVER_TOKEN);
+      }).then((port) => {
+        perfMark('serverReady');
+        return port;
+      }).catch((err) => {
+        serverReadyPromise = null;
+        throw err;
+      });
+    }
+    return serverReadyPromise;
+  }
+  function getServerToken() {
+    return SERVER_TOKEN;
+  }
+
+  let discordRPC = null;
+  function getDiscordRPC() {
+    if (!discordRPC) discordRPC = require('./services/discord');
+    return discordRPC;
+  }
 
   let mainWindow = null;
+  memoryTrimRunner = (reason) => {
+    try { if (serverModule && typeof serverModule.trimServerMemory === 'function') serverModule.trimServerMemory(); } catch (_) {}
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const isHiddenOrMin = !mainWindow.isVisible() || mainWindow.isMinimized();
+    if (isHiddenOrMin || reason === 'hide' || reason === 'minimize') {
+      safeSend(mainWindow, 'memory-trim', { reason });
+      try {
+        if (mainWindow.webContents && mainWindow.webContents.session && typeof mainWindow.webContents.session.clearCodeCaches === 'function') {
+          mainWindow.webContents.session.clearCodeCaches({}).catch(() => {});
+        }
+      } catch (_) {}
+    }
+  };
   const allowMulti = !!readStartupConfig().multiInstance;
   const gotLock = app.requestSingleInstanceLock();
   if (!gotLock && !allowMulti) { app.quit(); return; }
@@ -197,19 +264,19 @@ function runGUI() {
     event.preventDefault();
     handleDeepLinkUrl(url);
   });
-  let serverPort = PORT;
   let tray = null;
   let isQuitting = false;
   let trayOnClose = process.platform !== 'linux';
   let isMiniWindow = false;
   let miniWindow = null;
+  let pendingWelcomeResult = null;
   const approvedDirs = new Set();
 
   const windowStatePath = path.join(app.getPath('userData'), 'window-state.json');
   const CACHE_FILE = path.join(app.getPath('userData'), 'cache.json');
   const FALLBACK_STORAGE_FILE = path.join(app.getPath('userData'), 'storage.json');
 
-  const { setupStorageAndWindow } = require('./window-state');
+  const { setupStorageAndWindow } = require('./services/window-state');
   const {
     readWindowState,
     clampBoundsToDisplay,
@@ -225,11 +292,13 @@ function runGUI() {
     getIsMiniWindow: () => isMiniWindow
   });
 
-  async function createWindow() {
-    serverPort = await startServer(PORT);
+  function createWindow() {
+    perfMark('createWindowStart');
+    // Start internal server in parallel with BrowserWindow creation & HTML loading
+    setImmediate(() => { ensureServerStarted().catch((err) => logger.error('Server startup failed', err)); });
     const firstRun = !tutorialDone();
-    const initialBounds = getResponsiveWindowBounds();
     const savedState = readWindowState();
+    const initialBounds = getResponsiveWindowBounds(savedState);
 
     const primaryDisplay = screen.getPrimaryDisplay();
 
@@ -240,7 +309,7 @@ function runGUI() {
       height: initialBounds.height,
       minWidth: 800,
       minHeight: 540,
-      backgroundColor: firstRun ? '#8d5ef2' : '#000000',
+      backgroundColor: firstRun ? '#121214' : '#000000',
       title: 'Ailu',
       icon: path.join(__dirname, '../../assets', 'icon.png'),
       frame: IS_MAC,
@@ -252,15 +321,21 @@ function runGUI() {
         preload: path.join(__dirname, 'preload.js'),
         nodeIntegration: false,
         contextIsolation: true,
-        webSecurity: false,
+        webSecurity: true,
         backgroundThrottling: false,
-        spellcheck: false
+        spellcheck: false,
+        additionalArguments: [
+          `--ailu-token=${SERVER_TOKEN}`,
+          ...(PERF_ENABLED ? ['--ailu-perf=1'] : [])
+        ]
       }
     });
+    perfMark('windowCreated');
 
     const shouldMaximize = !!savedState?.isMaximized;
 
     mainWindow.once('ready-to-show', () => {
+      perfMark('readyToShow');
       if (!mainWindow || mainWindow.isDestroyed()) return;
       mainWindow.show();
       if (shouldMaximize) {
@@ -274,6 +349,7 @@ function runGUI() {
           mainWindow.maximize();
         }
       }
+      scheduleDeferredMainStartup(250);
     });
     // Fallback show in case Wayland delays or skips ready-to-show
     setTimeout(() => {
@@ -287,7 +363,7 @@ function runGUI() {
           }
         }
       }
-    }, 600);
+    }, 250);
 
     let _trimDebounceTimer = null;
     const scheduleWindowTrim = (delayMs = 1500) => {
@@ -301,14 +377,14 @@ function runGUI() {
     mainWindow.on('minimize', () => scheduleWindowTrim(400));
     mainWindow.on('hide', () => scheduleWindowTrim(400));
 
-    mainWindow.loadFile(path.join(__dirname, '../renderer', firstRun ? 'welcome.html' : 'index.html'));
-    if (firstRun) {
+    function attachWelcomeFinishListener() {
       ipcMain.removeAllListeners('welcome-finish');
       ipcMain.once('welcome-finish', (e, detail) => {
         markTutorialDone();
-        if (detail && detail.launcher) installLauncher();
+        if (detail && detail.launcher) require('./services/launcher').installLauncher();
         if (!mainWindow || mainWindow.isDestroyed()) return;
-        const result = detail && !detail.skipped ? detail : null;
+        const result = detail && !detail.skipped ? detail : { skipped: true };
+        pendingWelcomeResult = result;
         mainWindow.setBackgroundColor('#000000');
         if (!mainWindow.isMaximized() && !mainWindow.isFullScreen()) {
           const cur = mainWindow.getBounds();
@@ -316,15 +392,20 @@ function runGUI() {
             mainWindow.setBounds(getResponsiveWindowBounds());
           }
         }
-        mainWindow.webContents.once('did-finish-load', () => { if (result) mainWindow.webContents.send('welcome-result', result); });
-        mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
-        require('./updater').initUpdater(() => mainWindow);
+        mainWindow.loadFile(resolveRendererIndexPath());
+        require('./services/updater').initUpdater(() => mainWindow);
       });
+    }
+
+    mainWindow.loadFile(firstRun ? path.join(__dirname, '../renderer/welcome.html') : resolveRendererIndexPath());
+    if (firstRun) {
+      attachWelcomeFinishListener();
     }
 
 
 
     const allowedLocalUrls = new Set([
+      pathToFileURL(path.join(__dirname, '../renderer/index.bundle.html')).href,
       pathToFileURL(path.join(__dirname, '../renderer/index.html')).href,
       pathToFileURL(path.join(__dirname, '../renderer/welcome.html')).href
     ]);
@@ -356,9 +437,10 @@ function runGUI() {
     });
 
     mainWindow.webContents.on('did-finish-load', () => {
+      perfMark('didFinishLoad');
       try {
         const curUrl = mainWindow.webContents.getURL() || '';
-        if (curUrl.includes('index.html')) {
+        if (curUrl.includes('index.html') || curUrl.includes('index.bundle.html')) {
           if (pendingDeepLink) {
             mainWindow.webContents.send('deep-link', pendingDeepLink);
             pendingDeepLink = null;
@@ -373,6 +455,7 @@ function runGUI() {
     });
 
     mainWindow.on('minimize', () => {
+      try { mainWindow.webContents.setBackgroundThrottling(true); } catch (_) {}
       safeSend(mainWindow, 'window-visibility', false);
     });
 
@@ -381,14 +464,17 @@ function runGUI() {
     });
 
     mainWindow.on('restore', () => {
+      try { mainWindow.webContents.setBackgroundThrottling(false); } catch (_) {}
       safeSend(mainWindow, 'window-visibility', true);
     });
 
     mainWindow.on('hide', () => {
+      try { mainWindow.webContents.setBackgroundThrottling(true); } catch (_) {}
       safeSend(mainWindow, 'window-visibility', false);
     });
 
     mainWindow.on('show', () => {
+      try { mainWindow.webContents.setBackgroundThrottling(false); } catch (_) {}
       safeSend(mainWindow, 'window-visibility', true);
       updateWindowsThumbar(lastThumbarPlaying);
     });
@@ -409,7 +495,7 @@ function runGUI() {
       }
     });
 
-    discordRPC.initRPC();
+    // Discord RPC is initialized asynchronously in runDeferredMainStartup()
   }
 
   ipcMain.removeHandler('get-server-port');
@@ -626,7 +712,20 @@ function runGUI() {
     });
     ipcMain.on('open-logs-folder', () => { shell.openPath(LOG_DIR); });
 
-      ipcMain.handle('get-server-port', () => serverPort);
+      ipcMain.handle('get-server-port', async () => ensureServerStarted());
+      if (PERF_ENABLED) {
+        ipcMain.handle('ailu-perf-snapshot', () => ({
+          marks: { ...PERF_MARKS },
+          metrics: app.getAppMetrics().map((m) => ({
+            type: m.type,
+            pid: m.pid,
+            workingSetKB: m.memory ? m.memory.workingSetSize : 0,
+            privateKB: m.memory ? (m.memory.privateBytes || 0) : 0,
+            cpuPct: m.cpu ? m.cpu.percentCPUUsage : 0
+          })),
+          mainMemory: process.memoryUsage()
+        }));
+      }
       ipcMain.handle('set-app-proxy', async (event, proxyUrl) => {
         try {
           const clean = String(proxyUrl || '').trim();
@@ -645,36 +744,56 @@ function runGUI() {
         }
       });
       ipcMain.handle('get-gpu-compositing', () => { try { return String(app.getGPUFeatureStatus().gpu_compositing || ''); } catch (e) { return ''; } });
-      ipcMain.handle('launcher-info', () => getLauncherInfo());
+      ipcMain.handle('consume-welcome-result', () => {
+        const payload = pendingWelcomeResult;
+        pendingWelcomeResult = null;
+        return payload;
+      });
+      ipcMain.on('reopen-welcome', () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        ipcMain.removeAllListeners('welcome-finish');
+        ipcMain.once('welcome-finish', (_e, detail) => {
+          markTutorialDone();
+          if (detail && detail.launcher) require('./services/launcher').installLauncher();
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          pendingWelcomeResult = detail && !detail.skipped ? detail : { skipped: true };
+          mainWindow.setBackgroundColor('#000000');
+          mainWindow.loadFile(resolveRendererIndexPath());
+        });
+        mainWindow.setBackgroundColor('#121214');
+        mainWindow.loadFile(path.join(__dirname, '../renderer/welcome.html'));
+      });
+      ipcMain.handle('launcher-info', () => require('./services/launcher').getLauncherInfo());
       ipcMain.handle('install-launcher', () => {
         try {
-          return installLauncher();
+          return require('./services/launcher').installLauncher();
         } catch (err) {
           return { ok: false, error: err.message || String(err) };
         }
       });
-      ipcMain.handle('get-audio-output-info', async () => getSystemAudioOutputInfo());
-      require('./themes').register(() => mainWindow);
-      require('./plugins').register(() => mainWindow);
+      ipcMain.handle('get-audio-output-info', async () => require('../shared/audio-output').getSystemAudioOutputInfo());
+      require('./services/themes').register(() => mainWindow);
+      require('./services/plugins').register(() => mainWindow);
 
       ipcMain.on('discord-rpc-update', (event, trackInfo) => {
-        discordRPC.updatePresence(trackInfo);
+        getDiscordRPC().updatePresence(trackInfo);
         updateWindowsThumbar(true);
       });
 
       ipcMain.on('discord-rpc-clear', () => {
-        discordRPC.clearPresence();
+        if (discordRPC) discordRPC.clearPresence();
         updateWindowsThumbar(false);
       });
 
       ipcMain.on('discord-rpc-set-enabled', (event, enabled) => {
-        discordRPC.setEnabled(enabled);
+        getDiscordRPC().setEnabled(enabled);
       });
 
-      ipcMain.handle('discord-rpc-get-enabled', () => discordRPC.getEnabled());
-      ipcMain.handle('discord-rpc-get-connected', () => discordRPC.getConnected());
+      ipcMain.handle('discord-rpc-get-enabled', () => getDiscordRPC().getEnabled());
+      ipcMain.handle('discord-rpc-get-connected', () => (discordRPC ? discordRPC.getConnected() : false));
       ipcMain.handle('discord-rpc-reconnect', () => {
-        if (discordRPC && discordRPC.reconnectRPC) discordRPC.reconnectRPC();
+        const rpc = getDiscordRPC();
+        if (rpc && rpc.reconnectRPC) rpc.reconnectRPC();
         return true;
       });
 
@@ -738,7 +857,7 @@ function runGUI() {
         return r.canceled ? null : pathToFileURL(r.filePaths[0]).href;
       });
 
-      const { registerLocalAudioIPC } = require('./local-audio-ipc');
+      const { registerLocalAudioIPC } = require('./ipc/local-audio.ipc');
       registerLocalAudioIPC({
         getMainWindow: () => mainWindow,
         THUMBNAILS_DIR: require('../shared/platform').THUMBNAILS_DIR
@@ -944,42 +1063,9 @@ function runGUI() {
         'CommandOrControl+Shift+Down': 'seek-back'
       };
       let globalShortcutsEnabled = !!readStartupConfig().globalShortcuts;
-      const { registerShortcutsAndMiniWindow } = require('./shortcuts-ipc');
-      const { syncGlobalShortcuts } = registerShortcutsAndMiniWindow({
-        getMainWindow: () => mainWindow,
-        getMiniWindow: () => miniWindow,
-        setMiniWindow: (w) => { miniWindow = w; },
-        safeSend,
-        getGlobalShortcutsEnabled: () => globalShortcutsEnabled,
-        GLOBAL_SHORTCUTS,
-        syncWindowButtons,
-        clampBoundsToDisplay,
-        getIsMiniWindow: () => isMiniWindow,
-        setIsMiniWindow: (v) => { isMiniWindow = v; }
-      });
+      let syncGlobalShortcuts = () => {};
 
-        ipcMain.handle('get-app-version', () => app.getVersion());
-
-      const { registerPlaylistAccountIPC } = require('./playlist-account-ipc');
-      registerPlaylistAccountIPC({
-        getMainWindow: () => mainWindow,
-        encryptAccount,
-        decryptAccount
-      });
-
-      const { registerYouTubeAuthIPC } = require('./youtube-auth-ipc');
-      const { exportYoutubeCookiesToDisk, YT_LOGOUT_FLAG } = registerYouTubeAuthIPC({
-        DATA_DIR,
-        getMainWindow: () => mainWindow,
-        safeSend
-      });
-
-      const { registerSpotifyWebAuthIPC } = require('./spotify-web-auth-ipc');
-      registerSpotifyWebAuthIPC({
-        DATA_DIR,
-        getMainWindow: () => mainWindow,
-        safeSend
-      });
+      ipcMain.handle('get-app-version', () => app.getVersion());
       function setupTray() {
         try {
           const iconPath = path.join(__dirname, '../../assets', 'icon.png');
@@ -1025,13 +1111,19 @@ function runGUI() {
 
       app.on('before-quit', () => {
         isQuitting = true;
-        try { stopServer(); } catch (_) {}
+        try { if (serverModule && typeof serverModule.stopServer === 'function') serverModule.stopServer(); } catch (_) {}
       });
 
-      app.whenReady().then(() => {
+      let deferredMainStartupRan = false;
+      let deferredMainStartupTimer = null;
+      function runDeferredMainStartup() {
+        if (deferredMainStartupRan) return;
+        deferredMainStartupRan = true;
+        if (deferredMainStartupTimer) {
+          clearTimeout(deferredMainStartupTimer);
+          deferredMainStartupTimer = null;
+        }
         try {
-          session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-          session.defaultSession.setPermissionCheckHandler(() => false);
           const googleSess = session.fromPartition('persist:ailu-google');
           if (googleSess) {
             googleSess.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
@@ -1043,7 +1135,58 @@ function runGUI() {
             spotifySess.setPermissionCheckHandler(() => false);
           }
         } catch (_) {}
+        const { registerShortcutsAndMiniWindow } = require('./ipc/shortcuts.ipc');
+        ({ syncGlobalShortcuts } = registerShortcutsAndMiniWindow({
+          getMainWindow: () => mainWindow,
+          getMiniWindow: () => miniWindow,
+          setMiniWindow: (w) => { miniWindow = w; },
+          safeSend,
+          getGlobalShortcutsEnabled: () => globalShortcutsEnabled,
+          GLOBAL_SHORTCUTS,
+          syncWindowButtons,
+          clampBoundsToDisplay,
+          getIsMiniWindow: () => isMiniWindow,
+          setIsMiniWindow: (v) => { isMiniWindow = v; }
+        }));
+        const { encryptAccount, decryptAccount } = require('./services/account-crypto');
+        const { registerPlaylistAccountIPC } = require('./ipc/playlist-account.ipc');
+        registerPlaylistAccountIPC({
+          getMainWindow: () => mainWindow,
+          encryptAccount,
+          decryptAccount
+        });
+        const { registerYouTubeAuthIPC } = require('./ipc/youtube-auth.ipc');
+        const { exportYoutubeCookiesToDisk, YT_LOGOUT_FLAG } = registerYouTubeAuthIPC({
+          DATA_DIR,
+          getMainWindow: () => mainWindow,
+          safeSend
+        });
         if (!fs.existsSync(YT_LOGOUT_FLAG)) exportYoutubeCookiesToDisk().catch(() => {});
+        setupTray();
+        try { require('./services/launcher').refreshLauncherOnStartup?.(); } catch (_) {}
+        try { getDiscordRPC().initRPC(); } catch (_) {}
+        syncGlobalShortcuts();
+        if (tutorialDone()) require('./services/updater').initUpdater(() => mainWindow);
+      }
+
+      function scheduleDeferredMainStartup(delayMs = 250) {
+        if (deferredMainStartupRan) return;
+        if (deferredMainStartupTimer) {
+          clearTimeout(deferredMainStartupTimer);
+          deferredMainStartupTimer = null;
+        }
+        deferredMainStartupTimer = setTimeout(() => {
+          deferredMainStartupTimer = null;
+          runDeferredMainStartup();
+        }, delayMs);
+      }
+
+      app.whenReady().then(() => {
+        perfMark('appReady');
+        try {
+          session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+          session.defaultSession.setPermissionCheckHandler(() => false);
+        } catch (_) {}
         global.ailuSessionFetch = (urlStr, opts) => session.defaultSession.fetch(urlStr, opts);
         if (process.platform === 'darwin' && app.dock) {
           try {
@@ -1051,8 +1194,6 @@ function runGUI() {
             if (!dockIcon.isEmpty()) app.dock.setIcon(dockIcon);
           } catch (_) {}
         }
-        setupTray();
-        try { require('./launcher').refreshLauncherOnStartup?.(); } catch (_) {}
         try {
           session.defaultSession.webRequest.onBeforeSendHeaders(
             { urls: ['*://*.googlevideo.com/*'] },
@@ -1099,9 +1240,15 @@ function runGUI() {
             }
           );
         } catch (_) {}
+        const { registerSpotifyWebAuthIPC } = require('./ipc/spotify-web-auth.ipc');
+        registerSpotifyWebAuthIPC({
+          DATA_DIR,
+          getMainWindow: () => mainWindow,
+          safeSend
+        });
         createWindow();
-        syncGlobalShortcuts();
-        if (tutorialDone()) require('./updater').initUpdater(() => mainWindow);
+        // Safety fallback in case window is hidden/minimized or ready-to-show is delayed
+        scheduleDeferredMainStartup(3000);
         app.on('activate', () => {
           if (mainWindow && !mainWindow.isDestroyed()) {
             if (mainWindow.isMinimized()) mainWindow.restore();
@@ -1114,7 +1261,7 @@ function runGUI() {
       });
 
       app.on('window-all-closed', () => {
-        discordRPC.destroyRPC();
+        if (discordRPC) discordRPC.destroyRPC();
         if (process.platform !== 'darwin') app.quit();
       });
 }

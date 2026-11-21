@@ -273,16 +273,32 @@ async function installFfmpegMac() {
     for (const name of ['ffmpeg', 'ffprobe']) {
       const archive = path.join(stageDir, `ailu-${name}-macos.zip`);
       const dest = path.join(BIN_DIR, name);
-      try {
-        await downloadFile(`https://evermeet.cx/ffmpeg/getrelease/${name}/zip`, archive);
-        await run('/usr/bin/unzip', ['-o', archive, '-d', BIN_DIR]);
-        fs.chmodSync(dest, 0o755);
-        await run(dest, ['-version'], 30000);
-      } catch (e) {
-        try { fs.rmSync(dest, { force: true }); } catch (_) {}
-        failures.push(`${name}: ${e.message}`);
-      } finally {
-        try { fs.rmSync(archive, { force: true }); } catch (_) {}
+      const urls = process.arch === 'arm64'
+        ? [
+            `https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/${name}.zip`,
+            `https://evermeet.cx/ffmpeg/getrelease/${name}/zip`
+          ]
+        : [`https://evermeet.cx/ffmpeg/getrelease/${name}/zip`];
+
+      let installed = false;
+      let lastErr = null;
+      for (const url of urls) {
+        try {
+          await downloadFile(url, archive);
+          await run('/usr/bin/unzip', ['-o', archive, '-d', BIN_DIR]);
+          fs.chmodSync(dest, 0o755);
+          await run(dest, ['-version'], 30000);
+          installed = true;
+          break;
+        } catch (e) {
+          lastErr = e;
+          try { fs.rmSync(dest, { force: true }); } catch (_) {}
+        } finally {
+          try { fs.rmSync(archive, { force: true }); } catch (_) {}
+        }
+      }
+      if (!installed) {
+        failures.push(`${name}: ${lastErr ? lastErr.message : 'download failed'}`);
       }
     }
   } finally {
@@ -290,7 +306,7 @@ async function installFfmpegMac() {
   }
   if (failures.length) {
     const hint = process.arch === 'arm64'
-      ? ' On Apple Silicon this build needs Rosetta (softwareupdate --install-rosetta), or run: brew install ffmpeg'
+      ? ' Install native Apple Silicon ffmpeg with: brew install ffmpeg'
       : ' Install it with: brew install ffmpeg';
     throw new Error(`Could not install ffmpeg (${failures.join('; ')}).${hint}`);
   }

@@ -14,7 +14,7 @@ const {
   foldStylizedText,
   boundedEditDistance,
   scoreSearchQueryMatch
-} = require('../search-text');
+} = require('../src/shared/search-text');
 
 function httpRequestJson(port, urlPath, token = '') {
   return new Promise((resolve, reject) => {
@@ -300,23 +300,22 @@ test('Renderer Search v2 wires Omnibox keyboard nav, Library & Lyrics chips, and
   assert.equal(defaults.ailu_search_artists, '1');
 
   const html = fs.readFileSync(path.join(ROOT, 'src/renderer/index.html'), 'utf8');
-  assert.ok(html.includes('<script src="../shared/search-text.js"></script>'), 'index.html loads shared search-text.js');
+  const mainEntry = fs.readFileSync(path.join(ROOT, 'src/renderer/main.js'), 'utf8');
+  assert.ok(mainEntry.includes("import '../shared/search-text.js'"), 'main.js bundles shared search-text.js');
   assert.ok(html.includes('data-filter="library"'), 'index.html includes Library filter chip');
   assert.ok(html.includes('data-filter="lyrics"'), 'index.html includes Lyrics filter chip');
   assert.ok(html.includes('id="search-library-container"'));
   assert.ok(html.includes('id="search-artists-container"'));
   assert.ok(html.includes('id="search-lyrics-container"'));
 
-  const part16 = fs.readFileSync(path.join(ROOT, 'src/renderer/parts/app-part-16.js'), 'utf8');
-  assert.ok(part16.includes('function searchUserLibrary('), 'app-part-16.js implements local library search');
-  assert.ok(part16.includes('function isSupportedMusicUrl('), 'app-part-16.js detects pasted music URLs');
+  const searchSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/features/search/search.js'), 'utf8');
+  assert.ok(searchSrc.includes('function searchUserLibrary('), 'search-and-prefetch.js implements local library search');
+  assert.ok(searchSrc.includes('function isSupportedMusicUrl('), 'search-and-prefetch.js detects pasted music URLs');
+  assert.ok(searchSrc.includes('window.handleSearchOmniboxKeydown'), 'search-and-prefetch.js exposes Omnibox keyboard navigation');
+  assert.ok(searchSrc.includes('function updateSmartTopResult('), 'search-and-prefetch.js computes unified single Top Result');
+  assert.ok(searchSrc.includes('function fetchLyricsForSearch('), 'search-and-prefetch.js fetches lyrics snippet matches');
 
-  const part17 = fs.readFileSync(path.join(ROOT, 'src/renderer/parts/app-part-17.js'), 'utf8');
-  assert.ok(part17.includes('window.handleSearchOmniboxKeydown'), 'app-part-17.js exposes Omnibox keyboard navigation');
-  assert.ok(part17.includes('function updateSmartTopResult('), 'app-part-17.js computes unified single Top Result');
-  assert.ok(part17.includes('function fetchLyricsForSearch('), 'app-part-17.js fetches lyrics snippet matches');
-
-  const part46 = fs.readFileSync(path.join(ROOT, 'src/renderer/parts/app-part-46.js'), 'utf8');
-  assert.ok(part46.includes("currentSearchFilter === 'library'"), 'applySearchFilter handles Library tab');
-  assert.ok(part46.includes("currentSearchFilter === 'lyrics'"), 'applySearchFilter handles Lyrics tab');
+  const modalsSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/features/settings/preferences.js'), 'utf8');
+  assert.ok(modalsSrc.includes("currentSearchFilter === 'library'"), 'applySearchFilter handles Library tab');
+  assert.ok(modalsSrc.includes("currentSearchFilter === 'lyrics'"), 'applySearchFilter handles Lyrics tab');
 });

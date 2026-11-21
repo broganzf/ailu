@@ -20,6 +20,8 @@ let getMetaCacheId = () => '';
 let cleanTrackId = (id) => id;
 let findCachedFile = async () => null;
 let findCachedFileByMeta = () => null;
+let unregisterCachedFile = () => {};
+let clearCachedFileIndex = () => {};
 let safeJsonParse = (val, fb) => fb;
 let streamUrlCache = new Map();
 let handleLibraryFile = () => {};
@@ -41,6 +43,8 @@ function initLibraryRoutesController(deps) {
   if (deps.cleanTrackId) cleanTrackId = deps.cleanTrackId;
   if (deps.findCachedFile) findCachedFile = deps.findCachedFile;
   if (deps.findCachedFileByMeta) findCachedFileByMeta = deps.findCachedFileByMeta;
+  if (deps.unregisterCachedFile) unregisterCachedFile = deps.unregisterCachedFile;
+  if (deps.clearCachedFileIndex) clearCachedFileIndex = deps.clearCachedFileIndex;
   if (deps.safeJsonParse) safeJsonParse = deps.safeJsonParse;
   if (deps.streamUrlCache) streamUrlCache = deps.streamUrlCache;
   if (deps.handleLibraryFile) handleLibraryFile = deps.handleLibraryFile;
@@ -289,6 +293,7 @@ if (parsedUrl.pathname === '/api/offline-delete' && req.method === 'POST') {
     for (const cid of idsToDelete) {
       const p = await findCachedFile(cid);
       try { if (p && fs.existsSync(p)) await fs.promises.unlink(p); } catch (_) {}
+      unregisterCachedFile(cid);
       delete trackMetadataIndex[cid];
     }
     const byMetaPath = (qTitle || qArtist) ? findCachedFileByMeta(qTitle, qArtist) : null;
@@ -319,6 +324,7 @@ if (parsedUrl.pathname === '/api/clear-offline-library' && req.method === 'POST'
           try { await fs.promises.unlink(path.join(CACHE_DIR, file)); } catch (e) {}
         }
       }
+      clearCachedFileIndex('cache');
       const thumbFiles = await fs.promises.readdir(THUMBNAILS_DIR);
       for (const file of thumbFiles) {
         try { await fs.promises.unlink(path.join(THUMBNAILS_DIR, file)); } catch (e) {}

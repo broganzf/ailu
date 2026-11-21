@@ -352,16 +352,16 @@ test('Web-Session sync uses Pathfinder GraphQL (surviving api.spotify.com/v1 429
 
 test('Spotify modal enforces opaque surface legibility, compact single-line tabs, and minimum font floors', () => {
   const indexHtml = fs.readFileSync(path.join(__dirname, '../src/renderer/index.html'), 'utf8');
-  const base17Css = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/parts/base-17.css'), 'utf8');
-  const ipcJs = fs.readFileSync(path.join(__dirname, '../src/main/spotify-web-auth-ipc.js'), 'utf8');
+  const overridesCss = fs.readFileSync(path.join(__dirname, '../src/renderer/styles/overrides/search-v2-and-artist-overrides.css'), 'utf8');
+  const ipcJs = fs.readFileSync(path.join(__dirname, '../src/main/ipc/spotify-web-auth.ipc.js'), 'utf8');
 
   assert.match(indexHtml, /<button type="button" class="active" data-mode="login">Account<\/button>/);
   assert.match(indexHtml, /id="btn-close-cpm"/);
   assert.match(indexHtml, /id="btn-cancel-cpm-import"/);
   assert.match(indexHtml, /id="btn-close-spotify-modal"/);
-  assert.match(base17Css, /--md-sys-color-surface-container-high-solid/);
-  assert.match(base17Css, /white-space:\s*nowrap/);
-  assert.match(base17Css, /max\(12px,/);
+  assert.match(overridesCss, /--md-sys-color-surface-container-high-solid/);
+  assert.match(overridesCss, /white-space:\s*nowrap/);
+  assert.match(overridesCss, /max\(12px,/);
   assert.doesNotMatch(ipcJs, /api\.spotify\.com\/v1\/me['"`]/);
   assert.match(ipcJs, /profileAttributes/);
 

@@ -139,10 +139,22 @@ const BIN_DIR = path.join(DATA_DIR, 'bin');
 const TUTORIAL_MARKER = IS_WIN ? 'C:\\Ailu\\.ailututorial' : path.join(os.homedir(), '.ailututorial');
 const TUTORIAL_MARKER_FALLBACK = path.join(DATA_DIR, '.ailututorial');
 const STARTUP_PATH = path.join(DATA_DIR, 'startup.json');
-function readStartupConfig() { try { return JSON.parse(fs.readFileSync(STARTUP_PATH, 'utf8')) || {}; } catch (e) { return {}; } }
+let _startupCfgCache = null;
+function readStartupConfig() {
+  if (_startupCfgCache !== null) return { ..._startupCfgCache };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(STARTUP_PATH, 'utf8'));
+    _startupCfgCache = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    _startupCfgCache = {};
+  }
+  return { ..._startupCfgCache };
+}
 function writeStartupConfig(patch) {
   try {
-    writeJsonAtomicSync(STARTUP_PATH, JSON.stringify({ ...readStartupConfig(), ...patch }));
+    const next = { ...readStartupConfig(), ...patch };
+    writeJsonAtomicSync(STARTUP_PATH, JSON.stringify(next));
+    _startupCfgCache = next;
     return true;
   } catch (e) { return false; }
 }

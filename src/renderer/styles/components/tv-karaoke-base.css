@@ -423,7 +423,8 @@ body.perf .tvk-ambient-blob {
 
 .tv-karaoke-content .lyrics-container {
   flex: 1;
-  overflow: hidden !important;
+  overflow-x: visible !important;
+  overflow-y: clip !important;
   display: block !important;
   position: relative !important;
   height: 100% !important;

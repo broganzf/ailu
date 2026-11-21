@@ -12,6 +12,7 @@ let CACHE_DIR = '';
 let fetch = globalThis.fetch;
 let cleanTrackId = (id) => id;
 let findCachedFile = async () => null;
+let registerCachedFile = () => {};
 let saveTrackMetadata = () => {};
 let downloadingSet = new Set();
 let prefetchingSet = new Set();
@@ -52,6 +53,7 @@ function initMediaCacheController(deps) {
   if (deps.fetch) fetch = deps.fetch;
   if (deps.cleanTrackId) cleanTrackId = deps.cleanTrackId;
   if (deps.findCachedFile) findCachedFile = deps.findCachedFile;
+  if (deps.registerCachedFile) registerCachedFile = deps.registerCachedFile;
   if (deps.saveTrackMetadata) saveTrackMetadata = deps.saveTrackMetadata;
   if (deps.downloadingSet) downloadingSet = deps.downloadingSet;
   if (deps.prefetchingSet) prefetchingSet = deps.prefetchingSet;
@@ -111,7 +113,7 @@ async function cacheThumbnailToDisk(cleanId, thumbnailUrl) {
   const destPath = path.join(THUMBNAILS_DIR, `${cleanId}.jpg`);
   if (fs.existsSync(destPath)) return destPath;
   try {
-    const res = await fetch(thumbnailUrl);
+    const res = await fetch(thumbnailUrl, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
     const buffer = Buffer.from(await res.arrayBuffer());
     if (buffer.length > 500) {
@@ -136,7 +138,14 @@ async function cacheResolvedStreamToDisk(rawStreamUrl, primaryCleanId, secondary
   const finalPath = path.join(CACHE_DIR, `${mainId}${ext}`);
 
   if (meta.thumbnail) {
-    ids.forEach(id => cacheThumbnailToDisk(id, meta.thumbnail).catch(() => {}));
+    cacheThumbnailToDisk(mainId, meta.thumbnail).then(async (thumbPath) => {
+      if (!thumbPath) return;
+      for (const id of ids) {
+        if (id === mainId) continue;
+        const aliasThumb = path.join(THUMBNAILS_DIR, `${id}.jpg`);
+        await linkOrCopyFile(thumbPath, aliasThumb);
+      }
+    }).catch(() => {});
   }
 
   try {
@@ -158,12 +167,14 @@ async function cacheResolvedStreamToDisk(rawStreamUrl, primaryCleanId, secondary
     const st = await fs.promises.stat(tempPath);
     if (st.size > 64000) {
       await fs.promises.rename(tempPath, finalPath);
+      registerCachedFile(mainId, finalPath);
       for (const id of ids) {
         if (id !== mainId) {
           const aliasPath = path.join(CACHE_DIR, `${id}${ext}`);
           if (!fs.existsSync(aliasPath)) {
             await linkOrCopyFile(finalPath, aliasPath);
           }
+          registerCachedFile(id, aliasPath);
         }
         saveTrackMetadata(id, {
           id,
@@ -246,6 +257,7 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}) {
               const ext = path.extname(tempFile);
               const outputPath = path.join(CACHE_DIR, `${cleanId}${ext}`);
               await fs.promises.rename(tempFile, outputPath);
+              registerCachedFile(cleanId, outputPath);
               const metaCacheId = getMetaCacheId(meta.artist, meta.title);
               const allIds = Array.from(new Set([cleanId, metaCacheId].filter(Boolean)));
               for (const aliasId of allIds) {
@@ -254,6 +266,7 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}) {
                   if (!fs.existsSync(aliasPath)) {
                     await linkOrCopyFile(outputPath, aliasPath);
                   }
+                  registerCachedFile(aliasId, aliasPath);
                 }
                 saveTrackMetadata(aliasId, {
                   id: trackId,

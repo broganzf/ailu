@@ -12,16 +12,24 @@ function bindIpcListener(channel, callback) {
 }
 
 const resolvedServerToken = (() => {
+  const arg = process.argv.find((a) => a.startsWith('--ailu-token='));
+  if (arg) {
+    const val = arg.slice('--ailu-token='.length);
+    if (val) return val;
+  }
   try {
     const syncToken = ipcRenderer.sendSync('get-server-token-sync');
     if (typeof syncToken === 'string' && syncToken) return syncToken;
   } catch (_) {}
-  const arg = process.argv.find((a) => a.startsWith('--ailu-token='));
-  return arg ? arg.slice('--ailu-token='.length) : '';
+  return '';
 })();
+
+const isPerfMode = process.argv.includes('--ailu-perf=1');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   serverToken: resolvedServerToken,
+  perfEnabled: isPerfMode,
+  getPerfSnapshot: isPerfMode ? () => ipcRenderer.invoke('ailu-perf-snapshot') : undefined,
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),
@@ -32,8 +40,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   importAudioFiles: () => ipcRenderer.invoke('import-audio-files'),
   pickLocalFiles: () => ipcRenderer.invoke('pick-local-files'),
   pickLocalFolder: () => ipcRenderer.invoke('pick-local-folder'),
+  detectLocalMusic: () => ipcRenderer.invoke('detect-local-music'),
+  scanDefaultMusicDir: () => ipcRenderer.invoke('scan-default-music-dir'),
   rescanLocalMetadata: (paths) => ipcRenderer.invoke('rescan-local-metadata', paths),
   onWindowVisibility: (callback) => bindIpcListener('window-visibility', callback),
+  onMemoryTrim: (callback) => bindIpcListener('memory-trim', callback),
   setZoomFactor: (factor) => {
     try {
       webFrame.setZoomFactor(factor);
@@ -104,6 +115,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setMediaKeys: (v) => ipcRenderer.send('set-media-keys', v),
   mediaKeysActive: () => ipcRenderer.send('media-keys-active'),
   welcomeFinish: (detail) => ipcRenderer.send('welcome-finish', detail),
+  consumeWelcomeResult: () => ipcRenderer.invoke('consume-welcome-result'),
+  reopenWelcome: () => ipcRenderer.send('reopen-welcome'),
   onWelcomeResult: (cb) => bindIpcListener('welcome-result', cb),
   getLauncherInfo: () => ipcRenderer.invoke('launcher-info'),
   installLauncher: () => ipcRenderer.invoke('install-launcher'),

@@ -30,11 +30,6 @@
   padding: 0;
 }
 
-body.viz-swift .tvk-visualizer {
-  height: clamp(240px, 40vh, 420px) !important;
-  z-index: 3 !important;
-}
-
 .tv-karaoke.tv-nolyrics:not(.no-tvk-visualizer) .tvk-visualizer {
   display: flex;
 }

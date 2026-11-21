@@ -8,6 +8,8 @@ storage.json
 src/storage.json
 src/renderer/app.bundle.js
 src/renderer/app.bundle.js.map
+src/renderer/styles.bundle.css
+src/renderer/index.bundle.html
 *.map
 server-port
 *.ailuacc
@@ -17,3 +19,4 @@ yt-cookies.txt
 .yt-logged-out
 *.log
 .DS_Store
+benchmarks/
